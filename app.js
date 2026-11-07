@@ -387,8 +387,11 @@ function normalizeAbsenceSnapshot_(value){
 async function requestAbsenceData_(refreshSource=false){
   if(refreshSource){
     if(absenceRefreshPromise)return absenceRefreshPromise;
-    if(absenceReadPromise){try{await absenceReadPromise}catch(e){}}
-    absenceRefreshPromise=api.refreshAbsences().finally(()=>{absenceRefreshPromise=null});
+    const readInFlight=absenceReadPromise;
+    absenceRefreshPromise=Promise.resolve(readInFlight)
+      .catch(()=>{})
+      .then(()=>api.refreshAbsences())
+      .finally(()=>{absenceRefreshPromise=null});
     return absenceRefreshPromise;
   }
   if(absenceRefreshPromise)return absenceRefreshPromise;
@@ -438,8 +441,10 @@ async function loadAbsences(options={}){
       }catch(e){}
     }
   }
-  if(!hasLocal && $('absenceAutoStatus'))$('absenceAutoStatus').textContent='最新データを確認中…';
-  if(!hasLocal && $('absenceList'))$('absenceList').innerHTML='<div class="muted">最新データを確認しています…</div>';
+  if(!options.skipLocal && !hasLocal){
+    if($('absenceAutoStatus'))$('absenceAutoStatus').textContent='最新データを確認中…';
+    if($('absenceList'))$('absenceList').innerHTML='<div class="muted">最新データを確認しています…</div>';
+  }
   try{
     const result=await requestAbsenceData_(Boolean(options.refreshSource));
     const snapshot=normalizeAbsenceSnapshot_(result);
@@ -448,7 +453,7 @@ async function loadAbsences(options={}){
     return snapshot;
   }catch(e){
     const status=$('absenceAutoStatus');
-    if(status)status.textContent=hasLocal?'保存データを表示中（更新失敗）':'自動更新に失敗しました';
+    if(status)status.textContent=(options.skipLocal||hasLocal)?'表示中の一覧を更新できませんでした':'自動更新に失敗しました';
     throw e;
   }
 }
@@ -477,4 +482,24 @@ document.addEventListener('DOMContentLoaded',()=>{load().catch(e=>alert(e.messag
       if(status)status.textContent='保存データを表示中（元データ確認は失敗）';
       console.warn('欠席連絡の元データ確認に失敗しました',e);
     });
-  }; setInterval(()=>{loadAbsences({skipLocal:true}).catch(()=>{})},300000);});
+  };
+
+  const refreshInterval=5*60*1000;
+  let nextRefreshAt=Date.now()+refreshInterval;
+  const refreshAbsencesIfDue=()=>{
+    const now=Date.now();
+    clearTimeout(refreshTimer);
+    if(now<nextRefreshAt){
+      refreshTimer=setTimeout(refreshAbsencesIfDue,nextRefreshAt-now);
+      return;
+    }
+    nextRefreshAt=now+refreshInterval;
+    refreshTimer=setTimeout(refreshAbsencesIfDue,refreshInterval);
+    // 元シートを確認し、通信中も欠席連絡の一覧を表示したままにする。
+    loadAbsences({skipLocal:true,refreshSource:true}).catch(()=>{});
+  };
+  let refreshTimer=setTimeout(refreshAbsencesIfDue,refreshInterval);
+  document.addEventListener('visibilitychange',()=>{
+    if(!document.hidden)refreshAbsencesIfDue();
+  });
+});
