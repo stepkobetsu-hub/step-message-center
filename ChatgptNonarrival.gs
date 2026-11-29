@@ -44,7 +44,7 @@ function nonarrivalName_(value){
 function nonarrivalProvider_(){
   const props=PropertiesService.getScriptProperties();
   const postmarkConfigured=props.getProperty('POSTMARK_MC_PRODUCTION_ENABLED')==='true';
-  const postmarkInstalled=typeof reconcileMessageCenterPostmarkDeliveries==='function';
+  const postmarkInstalled=typeof sendStepMailViaPostmarkBridge_==='function' && typeof mcPostmarkEligible_==='function';
   if(postmarkConfigured&&postmarkInstalled)return 'POSTMARK';
   if(postmarkConfigured||postmarkInstalled)throw new Error('Unverified Postmark routing');
   return getStepMailProvider_();
