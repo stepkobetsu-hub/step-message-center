@@ -88,11 +88,12 @@ const providerOptions = {
             ctx.props.staffId !== await staffIdentity(ctx.props.session)) return {ok:false,code:'UNAUTHORIZED'};
         const apiKey=staffKey(env,ctx.props.staffId);
         if (!apiKey) return {ok:false,code:'UNAUTHORIZED'};
-        const response=await gateway.fetch(new Request(issuer+'/'+operation,{
-          method:'POST',headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json'},
-          body:JSON.stringify(args)
-        }),env);
-        return response.json();
+        if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(env.STEP_GAS_URL)) return {ok:false,code:'SERVICE_ERROR'};
+        const response=await fetch(env.STEP_GAS_URL,{
+          method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
+          body:JSON.stringify({...args,action:'chatgptNonarrival',operation,apiKey,staffSessionToken:ctx.props.session})
+        });
+        return response.ok ? response.json() : {ok:false,code:'CHECK_AUDIT'};
       });
     }
   },

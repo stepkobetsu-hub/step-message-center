@@ -57,6 +57,7 @@ test('STEP session consent, PKCE and authenticated MCP preview/send use fixture 
         return Response.json({success:active,loginId:'fixture-staff',permissionLevel:'2'});
       }
       assert.equal(input.apiKey,fakeApiKey);
+      assert.equal(input.staffSessionToken,session);
       assert.equal(input.action,'chatgptNonarrival');
       calls.push(input.operation);
       return Response.json(input.operation==='preview'

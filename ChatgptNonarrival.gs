@@ -14,16 +14,17 @@ function nonarrivalSchool_(value){
   return school;
 }
 
-function requireNonarrivalStaff_(key, props){
+function requireNonarrivalStaff_(key, props, oauthSession){
   if(props.getProperty('STEP_NONARRIVAL_ENABLED')!=='true' ||
      typeof key!=='string' || !/^[a-f0-9]{64}$/.test(key))return null;
   const raw=props.getProperty('STEP_NONARRIVAL_KEY_'+nonarrivalHash_(key));
   if(!raw)return null;
   const account=JSON.parse(raw);
-  if(!account.sessionToken||!account.loginId||!Array.isArray(account.schools)||!account.schools.length)return null;
+  const session=account.allowOauthSession===true?oauthSession:account.sessionToken;
+  if(typeof session!=='string'||!session||session.length>1024||!account.loginId||!Array.isArray(account.schools)||!account.schools.length)return null;
   const response=UrlFetchApp.fetch(STEP_NONARRIVAL_AUTH_URL,{
     method:'post', contentType:'text/plain;charset=utf-8', muteHttpExceptions:true,
-    payload:JSON.stringify({action:'verifySystemPortal',systemPortalSessionToken:account.sessionToken})
+    payload:JSON.stringify({action:'verifySystemPortal',systemPortalSessionToken:session})
   });
   if(response.getResponseCode()!==200)return null;
   const staff=JSON.parse(response.getContentText());
@@ -96,7 +97,7 @@ function nonarrivalDraft_(input, staff){
 function chatgptNonarrival_(data){
   try{
     const props=PropertiesService.getScriptProperties();
-    const staff=requireNonarrivalStaff_(data.apiKey,props);
+    const staff=requireNonarrivalStaff_(data.apiKey,props,data.staffSessionToken);
     if(!staff)return nonarrivalError_('UNAUTHORIZED','STEPスタッフ認証を確認してください。');
     const cache=CacheService.getScriptCache();
     if(data.operation==='preview'){
