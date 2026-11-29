@@ -9,6 +9,7 @@ const portal = 'https://stepkobetsu-hub.github.io';
 const authorizePage = portal + '/step-message-center/chatgpt-consent.html?v=20261129-origin';
 const verifyUrl = 'https://script.google.com/macros/s/AKfycbypkUc0MqZ07E7pZRglNPeRM56WbCcuWaLpRzi9bVFcPklHDxaaLC7GfzG6ozTGCbEX/exec';
 const cookie = '__Host-step-mcp';
+const cookieSettings = '; Secure; HttpOnly; SameSite=Lax; Path=/';
 
 function error(status = 403, reason = 'oauth') {
   return new Response('STEP 認証または接続権限を確認してください。 ('+reason+')', {
@@ -34,12 +35,31 @@ function staffKey(env, id) {
   return typeof key === 'string' && /^[a-f0-9]{64}$/.test(key) ? key : null;
 }
 
+const encoder=new TextEncoder();
+async function relayKey(proof,secret) {
+  const material=await crypto.subtle.digest('SHA-256',encoder.encode('step-oauth-relay:'+proof+':'+secret));
+  return crypto.subtle.importKey('raw',material,'AES-GCM',false,['encrypt','decrypt']);
+}
+
+async function sealSession(proof,relay,session,secret) {
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:encoder.encode(relay)},
+    await relayKey(proof,secret),encoder.encode(session));
+  return {iv:Array.from(iv),payload:Array.from(new Uint8Array(encrypted))};
+}
+
+async function openSession(proof,relay,sealed,secret) {
+  const decoded=await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(sealed.iv),additionalData:encoder.encode(relay)},
+    await relayKey(proof,secret),new Uint8Array(sealed.payload));
+  return new TextDecoder().decode(decoded);
+}
+
 const authorization = {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (!['/authorize','/authorize/complete'].includes(url.pathname)) return gateway.fetch(request,env);
+    if (!['/authorize','/authorize/complete','/authorize/return'].includes(url.pathname)) return gateway.fetch(request,env);
     try {
-      if (env.STEP_MCP_OAUTH_ENABLED !== 'true') return error(404);
+      if (env.STEP_MCP_OAUTH_ENABLED !== 'true' || !env.STEP_STAFF_API_KEYS) return error(404);
       if (url.pathname === '/authorize' && request.method === 'GET') {
         const oauthRequest = await env.OAUTH_PROVIDER.parseAuthRequest(request);
         if (oauthRequest.clientId !== 'https://chatgpt.com/oauth/client.json' ||
@@ -47,23 +67,45 @@ const authorization = {
             oauthRequest.resource !== resource || oauthRequest.codeChallengeMethod !== 'S256' ||
             oauthRequest.scope.length !== 1 || oauthRequest.scope[0] !== scope) return error();
         const transaction = crypto.randomUUID();
-        await env.OAUTH_KV.put('step-consent:'+transaction,JSON.stringify(oauthRequest),{expirationTtl:300});
+        const proof = crypto.randomUUID();
+        await env.OAUTH_KV.put('step-consent:'+transaction,JSON.stringify({oauthRequest,proof}),{expirationTtl:300});
         const redirect = new URL(authorizePage);
         redirect.hash = transaction;
         return new Response(null,{status:303,headers:{
           Location:redirect.href,'Cache-Control':'no-store','Referrer-Policy':'no-referrer',
-          'Set-Cookie':cookie+'='+transaction+'; Secure; HttpOnly; SameSite=None; Path=/; Max-Age=300'
+          'Set-Cookie':cookie+'='+proof+cookieSettings+'; Max-Age=300'
         }});
       }
-      if (request.method !== 'POST' || request.headers.get('Origin') !== portal) return error(403,'origin');
-      const body = await request.formData();
-      const transaction = body.get('transaction');
-      const bound = request.headers.get('Cookie')?.split(';').map(x=>x.trim()).includes(cookie+'='+transaction);
-      if (typeof transaction !== 'string' || !/^[a-f0-9-]{36}$/.test(transaction) || !bound) return error(403,'session-cookie');
-      const key = 'step-consent:'+transaction;
-      const oauthRequest = await env.OAUTH_KV.get(key,'json');
-      if (!oauthRequest) return error(403,'expired');
-      const session=body.get('session');
+      if (url.pathname === '/authorize/complete') {
+        if (request.method !== 'POST' || request.headers.get('Origin') !== portal) return error(403,'origin');
+        const body=await request.formData();
+        const transaction=body.get('transaction');
+        const session=body.get('session');
+        if (typeof transaction!=='string' || !/^[a-f0-9-]{36}$/.test(transaction) ||
+            typeof session!=='string' || session.length<16 || session.length>1024) return error(403,'invalid');
+        const pending=await env.OAUTH_KV.get('step-consent:'+transaction,'json');
+        if (!pending) return error(403,'expired');
+        const relay=crypto.randomUUID();
+        const encrypted=await sealSession(pending.proof,relay,session,env.STEP_STAFF_API_KEYS);
+        await env.OAUTH_KV.put('step-relay:'+relay,JSON.stringify({transaction,encrypted}),{expirationTtl:60});
+        return new Response(null,{status:303,headers:{
+          Location:issuer+'/authorize/return?relay='+relay,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'
+        }});
+      }
+      if (url.pathname!=='/authorize/return' || request.method!=='GET') return error(403,'method');
+      const relay=url.searchParams.get('relay') || '';
+      if (!/^[a-f0-9-]{36}$/.test(relay)) return error(403,'invalid');
+      const relayKey='step-relay:'+relay;
+      const handoff=await env.OAUTH_KV.get(relayKey,'json');
+      if (!handoff) return error(403,'expired');
+      const key='step-consent:'+handoff.transaction;
+      const pending=await env.OAUTH_KV.get(key,'json');
+      if (!pending) return error(403,'expired');
+      const bound=request.headers.get('Cookie')?.split(';').map(x=>x.trim()).includes(cookie+'='+pending.proof);
+      if (!bound) return error(403,'session-cookie');
+      const oauthRequest=pending.oauthRequest;
+      const session=await openSession(pending.proof,relay,handoff.encrypted,env.STEP_STAFF_API_KEYS);
+      await env.OAUTH_KV.delete(relayKey);
       const staffId=await staffIdentity(session);
       if (!staffId || !staffKey(env,staffId)) return error(403,'staff');
       await env.OAUTH_KV.delete(key);
@@ -72,7 +114,7 @@ const authorization = {
       });
       return new Response(null,{status:303,headers:{
         Location:grant.redirectTo,'Cache-Control':'no-store','Referrer-Policy':'no-referrer',
-        'Set-Cookie':cookie+'=; Secure; HttpOnly; SameSite=None; Path=/; Max-Age=0'
+        'Set-Cookie':cookie+'='+cookieSettings+'; Max-Age=0'
       }});
     } catch { return error(); }
   }
@@ -82,7 +124,7 @@ const providerOptions = {
   apiRoute:'/mcp',
   apiHandler:{
     async fetch(request, env, ctx) {
-      if (env.STEP_MCP_OAUTH_ENABLED !== 'true') return error(404);
+      if (env.STEP_MCP_OAUTH_ENABLED !== 'true' || !env.STEP_STAFF_API_KEYS) return error(404);
       return handleMcp(request, env, false, async (operation,args) => {
         if (!ctx.auth.scope.includes(scope) || !ctx.props?.staffId ||
             ctx.props.staffId !== await staffIdentity(ctx.props.session)) return {ok:false,code:'UNAUTHORIZED'};
