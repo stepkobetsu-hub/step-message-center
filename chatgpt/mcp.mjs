@@ -53,7 +53,7 @@ async function production(request, env, operation, args) {
   return result;
 }
 
-export async function handleMcp(request, env, test = false) {
+export async function handleMcp(request, env, test = false, dispatch) {
   const origin = request.headers.get('Origin');
   if (origin && origin!=='https://chatgpt.com') return new Response(null,{status:403});
   if (request.method!=='POST') return new Response(null,{status:405,headers:{Allow:'POST'}});
@@ -89,7 +89,7 @@ export async function handleMcp(request, env, test = false) {
       if (operation==='send' && input.confirmed!==true) result={ok:false,code:'CONFIRMATION_REQUIRED'};
       else {
         const args=Object.fromEntries(fields.map(k=>[k,input[k]]));
-        try { result=test ? testDelivery(operation,args) : await production(request,env,operation,args); }
+        try { result=test ? testDelivery(operation,args) : await (dispatch ? dispatch(operation,args) : production(request,env,operation,args)); }
         catch { result={ok:false,code:'CHECK_AUDIT'}; }
       }
     }
