@@ -1,7 +1,7 @@
 const form=document.querySelector('form');
 const status=document.querySelector('#status');
 const transaction=location.hash.slice(1);
-if (window.top === window.self && /^[a-f0-9-]{36}$/.test(transaction)) {
+if (window.top === window.self && /^[A-Za-z0-9_-]{40,4096}$/.test(transaction)) {
   history.replaceState(null,'',location.pathname);
   form.elements.transaction.value=transaction;
   form.querySelector('button').disabled=false;

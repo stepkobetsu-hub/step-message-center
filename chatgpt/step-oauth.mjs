@@ -6,10 +6,11 @@ const scope = 'step:nonarrival';
 const issuer = 'https://step-nonarrival.stepkobetsu.workers.dev';
 const resource = issuer + '/mcp';
 const portal = 'https://stepkobetsu-hub.github.io';
-const authorizePage = portal + '/step-message-center/chatgpt-consent.html?v=20261129-origin';
+const authorizePage = portal + '/step-message-center/chatgpt-consent.html?v=20261129-ticket';
 const verifyUrl = 'https://script.google.com/macros/s/AKfycbypkUc0MqZ07E7pZRglNPeRM56WbCcuWaLpRzi9bVFcPklHDxaaLC7GfzG6ozTGCbEX/exec';
 const cookie = '__Host-step-mcp';
 const cookieSettings = '; Secure; HttpOnly; SameSite=Lax; Path=/';
+const consentTtl=900;
 
 function error(status = 403, reason = 'oauth') {
   return new Response('STEP 認証または接続権限を確認してください。 ('+reason+')', {
@@ -54,6 +55,20 @@ async function openSession(proof,relay,sealed,secret) {
   return new TextDecoder().decode(decoded);
 }
 
+async function sealTicket(data,secret) {
+  const sealed=await sealSession('consent-ticket','step-oauth-consent',JSON.stringify(data),secret);
+  return btoa(String.fromCharCode(...sealed.iv,...sealed.payload)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+
+async function openTicket(ticket,secret) {
+  try {
+    const bytes=Uint8Array.from(atob(ticket.replace(/-/g,'+').replace(/_/g,'/')),char=>char.charCodeAt(0));
+    const decoded=await openSession('consent-ticket','step-oauth-consent',{iv:bytes.slice(0,12),payload:bytes.slice(12)},secret);
+    const data=JSON.parse(decoded);
+    return data.expiresAt>Date.now()?data:null;
+  } catch { return null; }
+}
+
 const authorization = {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -66,14 +81,13 @@ const authorization = {
             oauthRequest.redirectUri !== 'https://chatgpt.com/connector_platform_oauth_redirect' ||
             oauthRequest.resource !== resource || oauthRequest.codeChallengeMethod !== 'S256' ||
             oauthRequest.scope.length !== 1 || oauthRequest.scope[0] !== scope) return error();
-        const transaction = crypto.randomUUID();
-        const proof = crypto.randomUUID();
-        await env.OAUTH_KV.put('step-consent:'+transaction,JSON.stringify({oauthRequest,proof}),{expirationTtl:300});
+        const proof=crypto.randomUUID();
+        const ticket=await sealTicket({oauthRequest,proof,expiresAt:Date.now()+consentTtl*1000},env.STEP_STAFF_API_KEYS);
         const redirect = new URL(authorizePage);
-        redirect.hash = transaction;
+        redirect.hash = ticket;
         return new Response(null,{status:303,headers:{
           Location:redirect.href,'Cache-Control':'no-store','Referrer-Policy':'no-referrer',
-          'Set-Cookie':cookie+'='+proof+cookieSettings+'; Max-Age=300'
+          'Set-Cookie':cookie+'='+proof+cookieSettings+'; Max-Age='+consentTtl
         }});
       }
       if (url.pathname === '/authorize/complete') {
@@ -81,9 +95,9 @@ const authorization = {
         const body=await request.formData();
         const transaction=body.get('transaction');
         const session=body.get('session');
-        if (typeof transaction!=='string' || !/^[a-f0-9-]{36}$/.test(transaction) ||
+        if (typeof transaction!=='string' || !/^[A-Za-z0-9_-]{40,4096}$/.test(transaction) ||
             typeof session!=='string' || session.length<16 || session.length>1024) return error(403,'invalid');
-        const pending=await env.OAUTH_KV.get('step-consent:'+transaction,'json');
+        const pending=await openTicket(transaction,env.STEP_STAFF_API_KEYS);
         if (!pending) return error(403,'expired');
         const relay=crypto.randomUUID();
         const encrypted=await sealSession(pending.proof,relay,session,env.STEP_STAFF_API_KEYS);
@@ -98,8 +112,7 @@ const authorization = {
       const relayKey='step-relay:'+relay;
       const handoff=await env.OAUTH_KV.get(relayKey,'json');
       if (!handoff) return error(403,'expired');
-      const key='step-consent:'+handoff.transaction;
-      const pending=await env.OAUTH_KV.get(key,'json');
+      const pending=await openTicket(handoff.transaction,env.STEP_STAFF_API_KEYS);
       if (!pending) return error(403,'expired');
       const bound=request.headers.get('Cookie')?.split(';').map(x=>x.trim()).includes(cookie+'='+pending.proof);
       if (!bound) return error(403,'session-cookie');
@@ -108,7 +121,6 @@ const authorization = {
       await env.OAUTH_KV.delete(relayKey);
       const staffId=await staffIdentity(session);
       if (!staffId || !staffKey(env,staffId)) return error(403,'staff');
-      await env.OAUTH_KV.delete(key);
       const grant = await env.OAUTH_PROVIDER.completeAuthorization({
         request:oauthRequest, userId:staffId, scope:[scope], metadata:{}, props:{staffId,session}
       });
