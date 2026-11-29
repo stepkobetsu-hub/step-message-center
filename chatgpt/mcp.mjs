@@ -106,9 +106,9 @@ function testDelivery(operation, args) {
   if (operation==='send') return args.previewId===previewId
     ? {ok:true, mode:'simulation', status:'SIMULATED', requestId:previewId, emailsSent:0}
     : {ok:false,code:'PREVIEW_EXPIRED'};
-  if (args.school!=='架空校' || args.name!=='架空 テスト生徒') return {ok:false,code:'NO_MATCH'};
+  if (!['架空校','神領校'].includes(args.school) || args.name!=='架空 テスト生徒') return {ok:false,code:'NO_MATCH'};
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\+09:00$/.test(args.startsAt) || !Number.isFinite(Date.parse(args.startsAt))) return {ok:false,code:'INVALID_INPUT'};
-  return {ok:true, mode:'simulation', previewId, school:'架空校', name:'架空 テスト生徒',
+  return {ok:true, mode:'simulation', previewId, school:args.school, name:'架空 テスト生徒',
     startsAt:args.startsAt, provider:'SIMULATION', recipients:['t***@example.invalid'],
     subject:'授業未到着のご連絡（試験）', body:'架空 テスト生徒さんが授業開始時刻に到着していません。'};
 }
