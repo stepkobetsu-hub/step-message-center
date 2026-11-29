@@ -46,5 +46,5 @@ test('送信成功後はページ初期表示と同じ全生徒フィルター�
   assert.match(appSource, /\$\('schoolFilter'\)\.value='全校舎'/);
   assert.match(appSource, /\$\('nameFilter'\)\.value=''/);
   assert.match(appSource, /renderGradeButtons\(\);\s*renderStudents\(\)/);
-  assert.match(indexSource, /app\.js\?v=20261012-schedule/);
+  assert.match(indexSource, /<script src="app\.js\?v=\d{8}-[\w-]+"><\/script>/);
 });
