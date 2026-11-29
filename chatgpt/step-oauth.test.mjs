@@ -88,8 +88,8 @@ test('STEP session consent, PKCE and authenticated MCP preview/send use fixture 
   assert.equal(handoff.origin,portal);
   const consent={method:'POST',body:new URLSearchParams({session,transaction:handoff.hash.slice(1)})};
   const received=await call('/authorize/complete',{...consent,headers:{Origin:portal}});
-  assert.equal(received.status,303);
-  const returnPath=new URL(received.headers.get('Location'));
+  assert.equal(received.status,200);
+  const returnPath=new URL((await received.text()).match(/href="([^"]+)"/)[1],issuer);
   const refused=await call(returnPath.pathname+returnPath.search);
   assert.equal(refused.status,403);
   const granted=await call(returnPath.pathname+returnPath.search,{headers:{Cookie:cookie}});
