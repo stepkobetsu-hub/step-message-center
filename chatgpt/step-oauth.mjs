@@ -6,7 +6,7 @@ const scope = 'step:nonarrival';
 const issuer = 'https://step-nonarrival.stepkobetsu.workers.dev';
 const resource = issuer + '/mcp';
 const portal = 'https://stepkobetsu-hub.github.io';
-const authorizePage = portal + '/step-message-center/chatgpt-consent.html?v=20261129-ticket';
+const authorizePage = portal + '/step-message-center/chatgpt-consent.html?v=20261129-firstparty';
 const verifyUrl = 'https://script.google.com/macros/s/AKfycbypkUc0MqZ07E7pZRglNPeRM56WbCcuWaLpRzi9bVFcPklHDxaaLC7GfzG6ozTGCbEX/exec';
 const cookie = '__Host-step-mcp';
 const cookieSettings = '; Secure; HttpOnly; SameSite=Lax; Path=/';
@@ -69,10 +69,14 @@ async function openTicket(ticket,secret) {
   } catch { return null; }
 }
 
+function hasBrowserProof(request,proof) {
+  return request.headers.get('Cookie')?.split(';').some(entry=>entry.trim()===cookie+'='+proof);
+}
+
 const authorization = {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (!['/authorize','/authorize/complete','/authorize/return'].includes(url.pathname)) return gateway.fetch(request,env);
+    if (!['/authorize','/authorize/start','/authorize/complete','/authorize/return'].includes(url.pathname)) return gateway.fetch(request,env);
     try {
       if (env.STEP_MCP_OAUTH_ENABLED !== 'true' || !env.STEP_STAFF_API_KEYS) return error(404);
       if (url.pathname === '/authorize' && request.method === 'GET') {
@@ -83,12 +87,25 @@ const authorization = {
             oauthRequest.scope.length !== 1 || oauthRequest.scope[0] !== scope) return error();
         const proof=crypto.randomUUID();
         const ticket=await sealTicket({oauthRequest,proof,expiresAt:Date.now()+consentTtl*1000},env.STEP_STAFF_API_KEYS);
-        const redirect = new URL(authorizePage);
-        redirect.hash = ticket;
-        return new Response(null,{status:303,headers:{
-          Location:redirect.href,'Cache-Control':'no-store','Referrer-Policy':'no-referrer',
+        return new Response('<!doctype html><html lang="ja"><meta charset="utf-8"><title>STEP への接続</title>'+
+          '<main><h1>STEP スタッフ認証へ進む</h1><p>続行すると、STEP の接続承認画面を開きます。</p>'+
+          '<form method="post" action="/authorize/start"><input type="hidden" name="ticket" value="'+ticket+'">'+
+          '<button type="submit">STEP の承認画面へ進む</button></form></main></html>',{headers:{
+          'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'strict-origin',
+          'Content-Security-Policy':"default-src 'none'; form-action 'self' https://stepkobetsu-hub.github.io; frame-ancestors 'none'; base-uri 'none'",
           'Set-Cookie':cookie+'='+proof+cookieSettings+'; Max-Age='+consentTtl
         }});
+      }
+      if (url.pathname==='/authorize/start') {
+        if (request.method!=='POST' || request.headers.get('Origin')!==issuer) return error(403,'origin');
+        const ticket=(await request.formData()).get('ticket');
+        if (typeof ticket!=='string' || !/^[A-Za-z0-9_-]{40,4096}$/.test(ticket)) return error(403,'invalid');
+        const pending=await openTicket(ticket,env.STEP_STAFF_API_KEYS);
+        if (!pending) return error(403,'expired');
+        if (!hasBrowserProof(request,pending.proof)) return error(403,'session-cookie');
+        const redirect=new URL(authorizePage);
+        redirect.hash=ticket;
+        return new Response(null,{status:303,headers:{Location:redirect.href,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
       }
       if (url.pathname === '/authorize/complete') {
         if (request.method !== 'POST' || request.headers.get('Origin') !== portal) return error(403,'origin');
@@ -114,8 +131,7 @@ const authorization = {
       if (!handoff) return error(403,'expired');
       const pending=await openTicket(handoff.transaction,env.STEP_STAFF_API_KEYS);
       if (!pending) return error(403,'expired');
-      const bound=request.headers.get('Cookie')?.split(';').map(x=>x.trim()).includes(cookie+'='+pending.proof);
-      if (!bound) return error(403,'session-cookie');
+      if (!hasBrowserProof(request,pending.proof)) return error(403,'session-cookie');
       const oauthRequest=pending.oauthRequest;
       const session=await openSession(pending.proof,relay,handoff.encrypted,env.STEP_STAFF_API_KEYS);
       await env.OAUTH_KV.delete(relayKey);

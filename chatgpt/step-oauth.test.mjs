@@ -76,10 +76,16 @@ test('STEP session consent, PKCE and authenticated MCP preview/send use fixture 
   const authReq=new URLSearchParams({client_id:client,redirect_uri:callback,response_type:'code',
     resource,scope:'step:nonarrival',state:'fixture-state',code_challenge:challenge,code_challenge_method:'S256'});
   const start=await call('/authorize?'+authReq);
-  assert.equal(start.status,303,await start.text());
-  const handoff=new URL(start.headers.get('Location'));
-  assert.equal(handoff.origin,portal);
+  assert.equal(start.status,200);
   const cookie=start.headers.get('Set-Cookie').split(';')[0];
+  const ticket=(await start.text()).match(/name="ticket" value="([^"]+)"/)[1];
+  const launch={method:'POST',body:new URLSearchParams({ticket})};
+  const noProof=await call('/authorize/start',{...launch,headers:{Origin:issuer}});
+  assert.equal(noProof.status,403);
+  const firstParty=await call('/authorize/start',{...launch,headers:{Origin:issuer,Cookie:cookie}});
+  assert.equal(firstParty.status,303);
+  const handoff=new URL(firstParty.headers.get('Location'));
+  assert.equal(handoff.origin,portal);
   const consent={method:'POST',body:new URLSearchParams({session,transaction:handoff.hash.slice(1)})};
   const received=await call('/authorize/complete',{...consent,headers:{Origin:portal}});
   assert.equal(received.status,303);
