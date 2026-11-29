@@ -1,0 +1,1 @@
+{"name":"step-nonarrival-oauth","private":true,"type":"module","dependencies":{"@cloudflare/workers-oauth-provider":"1.4.0"},"devDependencies":{"wrangler":"4.169.1"}}

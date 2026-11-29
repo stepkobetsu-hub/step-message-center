@@ -1,8 +1,26 @@
+import { handleMcp } from './mcp.mjs';
+
 const actions = new Map([['/preview', 'preview'], ['/send', 'send']]);
 
 export default {
   async fetch(request, env) {
-    const operation = actions.get(new URL(request.url).pathname);
+    const { pathname } = new URL(request.url);
+    if (pathname === '/mcp-test' && env.STEP_MCP_TEST_ENABLED === 'true') {
+      return handleMcp(request, env, true);
+    }
+    if (pathname === '/mcp' && env.STEP_MCP_ENABLED === 'true') {
+      return handleMcp(request, env);
+    }
+    if (pathname === '/.well-known/oauth-protected-resource/mcp' && env.STEP_MCP_ENABLED === 'true' &&
+        env.STEP_MCP_PUBLIC_URL && env.STEP_OAUTH_ISSUER && request.method === 'GET') {
+      return Response.json({
+        resource: env.STEP_MCP_PUBLIC_URL,
+        authorization_servers: [env.STEP_OAUTH_ISSUER],
+        scopes_supported: ['step:nonarrival'],
+        bearer_methods_supported: ['header']
+      });
+    }
+    const operation = actions.get(pathname);
     if (!operation || request.method !== 'POST') return Response.json({code: 'NOT_FOUND'}, {status: 404});
     const apiKey = /^Bearer ([a-f0-9]{64})$/i.exec(request.headers.get('Authorization') || '')?.[1];
     if (!apiKey) return Response.json({code: 'UNAUTHORIZED'}, {status: 401});

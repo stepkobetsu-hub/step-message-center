@@ -144,3 +144,14 @@ test('Postmark needs the live adapter and delegates to the same transport as ord
   assert.equal(calls[0].length,6);
   assert.equal(calls[0][5].templateId,'mada');
 });
+
+test('OAuth keys require a live STEP session and reject a mismatched staff identity', () => {
+  const f=fixture();
+  const property='STEP_NONARRIVAL_KEY_'+digest(key).toString('hex');
+  f.props.set(property,JSON.stringify({loginId:'fake-staff',allowOauthSession:true,schools:['神領']}));
+  assert.equal(f.call(preview).code,'UNAUTHORIZED');
+  assert.equal(f.call({...preview,staffSessionToken:'fake-session'}).ok,true);
+  f.props.set(property,JSON.stringify({loginId:'other-staff',allowOauthSession:true,schools:['神領']}));
+  assert.equal(f.call({...preview,staffSessionToken:'fake-session'}).code,'UNAUTHORIZED');
+  assert.equal(f.sent.length,0);
+});

@@ -1,0 +1,9 @@
+name = "step-nonarrival"
+main = "step-oauth.mjs"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["global_fetch_strictly_public"]
+workers_dev = true
+preview_urls = false
+
+# Supply OAUTH_KV in a private deployment configuration. Keep the existing
+# STEP_GAS_URL and test route setting when publishing a new Worker version.
