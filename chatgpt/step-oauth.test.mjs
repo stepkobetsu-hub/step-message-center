@@ -81,9 +81,12 @@ test('STEP session consent, PKCE and authenticated MCP preview/send use fixture 
   assert.equal(handoff.origin,portal);
   const cookie=start.headers.get('Set-Cookie').split(';')[0];
   const consent={method:'POST',body:new URLSearchParams({session,transaction:handoff.hash.slice(1)})};
-  const refused=await call('/authorize/complete',{...consent,headers:{Origin:portal}});
+  const received=await call('/authorize/complete',{...consent,headers:{Origin:portal}});
+  assert.equal(received.status,303);
+  const returnPath=new URL(received.headers.get('Location'));
+  const refused=await call(returnPath.pathname+returnPath.search);
   assert.equal(refused.status,403);
-  const granted=await call('/authorize/complete',{...consent,headers:{Origin:portal,Cookie:cookie}});
+  const granted=await call(returnPath.pathname+returnPath.search,{headers:{Cookie:cookie}});
   assert.equal(granted.status,303,await granted.text());
   const done=new URL(granted.headers.get('Location'));
   assert.equal(done.searchParams.get('state'),'fixture-state');
