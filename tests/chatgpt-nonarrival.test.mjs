@@ -132,7 +132,8 @@ test('Postmark needs the live adapter and delegates to the same transport as ord
   const f = fixture();
   f.props.set('POSTMARK_MC_PRODUCTION_ENABLED','true');
   assert.equal(f.call(preview).code,'SERVICE_ERROR');
-  f.context.reconcileMessageCenterPostmarkDeliveries=()=>{};
+  f.context.sendStepMailViaPostmarkBridge_=()=>{};
+  f.context.mcPostmarkEligible_=()=>true;
   const calls=[];
   f.context.sendStepMail_=(...args)=>{
     calls.push(args);
