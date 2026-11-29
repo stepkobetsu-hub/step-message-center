@@ -6,12 +6,12 @@ const scope = 'step:nonarrival';
 const issuer = 'https://step-nonarrival.stepkobetsu.workers.dev';
 const resource = issuer + '/mcp';
 const portal = 'https://stepkobetsu-hub.github.io';
-const authorizePage = portal + '/step-message-center/chatgpt-consent.html';
+const authorizePage = portal + '/step-message-center/chatgpt-consent.html?v=20261129-origin';
 const verifyUrl = 'https://script.google.com/macros/s/AKfycbypkUc0MqZ07E7pZRglNPeRM56WbCcuWaLpRzi9bVFcPklHDxaaLC7GfzG6ozTGCbEX/exec';
 const cookie = '__Host-step-mcp';
 
-function error(status = 403) {
-  return new Response('STEP 認証または接続権限を確認してください。', {
+function error(status = 403, reason = 'oauth') {
+  return new Response('STEP 認証または接続権限を確認してください。 ('+reason+')', {
     status, headers:{'Content-Type':'text/plain;charset=utf-8','Cache-Control':'no-store'}
   });
 }
@@ -55,17 +55,17 @@ const authorization = {
           'Set-Cookie':cookie+'='+transaction+'; Secure; HttpOnly; SameSite=None; Path=/; Max-Age=300'
         }});
       }
-      if (request.method !== 'POST' || request.headers.get('Origin') !== portal) return error();
+      if (request.method !== 'POST' || request.headers.get('Origin') !== portal) return error(403,'origin');
       const body = await request.formData();
       const transaction = body.get('transaction');
       const bound = request.headers.get('Cookie')?.split(';').map(x=>x.trim()).includes(cookie+'='+transaction);
-      if (typeof transaction !== 'string' || !/^[a-f0-9-]{36}$/.test(transaction) || !bound) return error();
+      if (typeof transaction !== 'string' || !/^[a-f0-9-]{36}$/.test(transaction) || !bound) return error(403,'session-cookie');
       const key = 'step-consent:'+transaction;
       const oauthRequest = await env.OAUTH_KV.get(key,'json');
-      if (!oauthRequest) return error();
+      if (!oauthRequest) return error(403,'expired');
       const session=body.get('session');
       const staffId=await staffIdentity(session);
-      if (!staffId || !staffKey(env,staffId)) return error();
+      if (!staffId || !staffKey(env,staffId)) return error(403,'staff');
       await env.OAUTH_KV.delete(key);
       const grant = await env.OAUTH_PROVIDER.completeAuthorization({
         request:oauthRequest, userId:staffId, scope:[scope], metadata:{}, props:{staffId,session}
