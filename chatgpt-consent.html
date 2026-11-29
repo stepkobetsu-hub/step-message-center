@@ -3,18 +3,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="strict-origin">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; form-action https://step-nonarrival.stepkobetsu.workers.dev https://chatgpt.com; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; form-action 'none'; base-uri 'none'">
 <title>STEP 未到着連絡の接続承認</title>
 <main>
   <h1>ChatGPT と STEP 未到着連絡を接続</h1>
   <p>接続すると、あなたの STEP 権限で授業未到着連絡のプレビューと送信ができます。送信する際は、プレビューの確認と明示承認が必要です。</p>
   <p id="status" role="status"></p>
   <a href="/seiseki-kanri/" target="_blank" rel="noopener">STEP スタッフポータルでログイン</a>
-  <form method="post" action="https://step-nonarrival.stepkobetsu.workers.dev/authorize/complete">
-    <input type="hidden" name="transaction">
-    <input type="hidden" name="session">
+  <form>
     <button type="submit" disabled>接続を承認</button>
   </form>
 </main>
-<script src="chatgpt/step-consent.js?v=20261129-firstparty" defer></script>
+<script src="chatgpt/step-consent.js?v=20261129-opener" defer></script>
 </html>
+
