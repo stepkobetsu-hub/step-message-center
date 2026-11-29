@@ -119,8 +119,12 @@ const authorization = {
         const relay=crypto.randomUUID();
         const encrypted=await sealSession(pending.proof,relay,session,env.STEP_STAFF_API_KEYS);
         await env.OAUTH_KV.put('step-relay:'+relay,JSON.stringify({transaction,encrypted}),{expirationTtl:60});
-        return new Response(null,{status:303,headers:{
-          Location:issuer+'/authorize/return?relay='+relay,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'
+        const next='/authorize/return?relay='+relay;
+        return new Response('<!doctype html><html lang="ja"><meta charset="utf-8">'+
+          '<meta http-equiv="refresh" content="0;url='+next+'"><title>STEP 接続を完了</title>'+
+          '<main><a href="'+next+'">STEP 接続を完了する</a></main></html>',{headers:{
+          'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer',
+          'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
         }});
       }
       if (url.pathname!=='/authorize/return' || request.method!=='GET') return error(403,'method');
