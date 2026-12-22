@@ -371,6 +371,14 @@ function resetHistoryFilters(){ $('historySearch').value=''; $('historyFrom').va
 async function archiveHistory(id){if(!confirm('この履歴を画面から非表示（アーカイブ）にしますか？'))return; await api.archiveHistory(id); loadHistory()}
 async function restoreHistory(id){await api.restoreHistory(id); loadHistory()}
 async function deleteHistoryPermanent(id){if(!confirm('この履歴を完全削除します。元に戻せません。よろしいですか？'))return; await api.deleteHistoryPermanent(id); loadHistory()}
+function rememberAbsenceSnapshot_(snapshot){
+  // 端末保存は補助機能。容量不足や保存制限があっても、取得した最新データの表示は止めない。
+  try{
+    localStorage.setItem('step_absences_v314',JSON.stringify(snapshot));
+  }catch(e){
+    console.warn('欠席連絡の端末保存に失敗しました（最新一覧の表示は継続）',e);
+  }
+}
 function absenceUpdatedLabel_(snapshot){
   const raw=snapshot?.updatedAt||'';
   if(!raw)return '';
@@ -448,8 +456,8 @@ async function loadAbsences(options={}){
   try{
     const result=await requestAbsenceData_(Boolean(options.refreshSource));
     const snapshot=normalizeAbsenceSnapshot_(result);
-    localStorage.setItem('step_absences_v314',JSON.stringify(snapshot));
     renderAbsences(snapshot,{confirmed:true});
+    rememberAbsenceSnapshot_(snapshot);
     return snapshot;
   }catch(e){
     const status=$('absenceAutoStatus');
@@ -476,8 +484,8 @@ document.addEventListener('DOMContentLoaded',()=>{load().catch(e=>alert(e.messag
     // 時間のかかる元シート全件確認は完全に裏側で行い、完了時に表示を差し替える。
     requestAbsenceData_(true).then(result=>{
       const snapshot=normalizeAbsenceSnapshot_(result);
-      localStorage.setItem('step_absences_v314',JSON.stringify(snapshot));
       renderAbsences(snapshot,{confirmed:true});
+      rememberAbsenceSnapshot_(snapshot);
     }).catch(e=>{
       if(status)status.textContent='保存データを表示中（元データ確認は失敗）';
       console.warn('欠席連絡の元データ確認に失敗しました',e);
