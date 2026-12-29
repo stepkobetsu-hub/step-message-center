@@ -254,3 +254,16 @@
 .freeBodyMode .bodyCompleteBtn:focus-visible,.freeBodyMode .foldCompleteBtn:focus-visible{outline:3px solid #f9c74f;outline-offset:2px}
 #preview:focus-visible{outline:3px solid #9ec4ec;outline-offset:2px}
 @media(max-width:600px){.freeBodyMode .btn.bodyCompleteBtn{flex-basis:160px;width:160px;font-size:15px}}
+
+/* Final confirmation: show the exact free-writing body from the send snapshot. */
+.confirmMainFree .confirmDetails>div{flex:0 0 auto}
+.confirmMainFree .confirmDetails>.confirmFreeBody{display:flex;flex:1 0 140px;flex-direction:column;min-height:140px;min-width:0;background:#fff;border-color:#b8d1ee;padding:9px 12px;gap:5px}
+.confirmMainFree .confirmFreeBody dt{flex:none;margin:0;color:#345;font-size:16px}
+.confirmMainFree .confirmDetails .confirmFreeBodyScroll{flex:1 1 0;min-height:0;min-width:0;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;font-weight:500;line-height:1.6;padding:5px 8px 5px 0;scrollbar-gutter:stable}
+.confirmFreeBodyScroll:focus-visible{outline:2px solid #0867c6;outline-offset:2px}
+@media(max-width:700px){
+  .confirmMainFree .confirmRecipients,.confirmMainFree .confirmDetails{flex:0 0 auto}
+  .confirmMainFree .confirmDetails{overflow:visible}
+  .confirmMainFree .confirmDetails>.confirmFreeBody{flex:0 0 auto;min-height:0}
+  .confirmMainFree .confirmDetails .confirmFreeBodyScroll{flex:0 1 auto;min-height:90px;max-height:240px}
+}
