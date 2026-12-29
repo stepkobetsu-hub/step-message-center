@@ -226,3 +226,14 @@
 .deliveryUnknown small{display:block;margin-top:5px}
 .deliveryItem b,.deliveryItem span{overflow-wrap:anywhere}
 @media(max-width:600px){.sendInvestigationBox{max-height:calc(100vh - 20px);max-height:calc(100dvh - 20px);padding:14px}.sendInvestigationBox .deliveryLogHead h2{font-size:20px}.sendInvestigationActions .btn{min-height:42px}}
+
+/* Student directory stays collapsed until explicitly opened or filtered. */
+.studentListToolbar{flex-wrap:wrap;gap:10px 14px}
+.studentListCountGroup{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.studentListCountGroup #listCount{white-space:nowrap}
+.btn.studentListToggle{min-width:205px;min-height:46px;padding:10px 22px;font-size:16px;font-weight:800;background:#0867c6;color:#fff;border-color:#0867c6;box-shadow:0 2px 5px rgba(7,90,168,.18)}
+.btn.studentListToggle.is-expanded{background:#e8f2ff;color:#075aa8;border-color:#0867c6}
+.studentListToggle:focus-visible{outline:3px solid #f9c74f;outline-offset:2px}
+.studentListActions{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.studentListActions .btn:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:600px){.studentListCountGroup{flex:1 1 100%}.btn.studentListToggle{flex:1 1 160px;min-width:160px}.studentListActions{width:100%}}

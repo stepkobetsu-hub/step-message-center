@@ -1,6 +1,7 @@
 const W = ['日','月','火','水','木','金','土'];
 let students=[], templates=[], selected=new Map(), currentTemplate=null, files=[], activeGrades=new Set(['全生徒']), sortMode='asc', historyMode='normal', historyLoadSeq=0;
 let absenceReadPromise=null, absenceRefreshPromise=null;
+let studentListVisible=false;
 const SEND_LOG_STORAGE_KEY='step_send_requests_v1';
 const $=id=>document.getElementById(id);
 function fmtDate(d){const x=new Date(d+'T00:00:00');return `${d.replaceAll('-','/')}（${W[x.getDay()]}）`}
@@ -75,10 +76,51 @@ function kanaToRomaji_(value){
   return out;
 }
 function filtered(){const sc=$('schoolFilter').value, q=normalizeStudentSearch_($('nameFilter').value);const list=students.filter(s=>{const kana=s.kana||s.furigana||'';const values=[s.id,s.name,kana].map(normalizeStudentSearch_);values.push(kanaToRomaji_(kana));return(sc==='全校舎'||s.school===sc)&&gradeMatch(s.grade)&&(!q||values.some(v=>v.includes(q)))});list.sort((a,b)=>{const d=gradeRank(a.grade)-gradeRank(b.grade); if(d) return sortMode==='desc'?-d:d; return a.name.localeCompare(b.name,'ja')});return list}
-function renderStudents(){const list=filtered();$('listCount').textContent=`${list.length}人表示 / ${students.length}人取得`; $('studentList').innerHTML=list.map(s=>`<div class="studentRow ${selected.has(s.id)?'selected':''}" data-id="${s.id}"><input type="checkbox" ${selected.has(s.id)?'checked':''}><b>${s.name}</b><span class="gradeBadge ${gradeClass(s.grade)}">${s.grade}</span><span>${s.school}</span></div>`).join('')||'<div class="muted" style="padding:12px">該当する生徒がいません。</div>'; document.querySelectorAll('.studentRow').forEach(r=>r.onclick=()=>toggleStudent(r.dataset.id));renderSelected()}
+function syncStudentListVisibility(){
+  const area=$('studentList');
+  const btn=$('toggleStudentListBtn');
+  area.classList.toggle('hidden',!studentListVisible);
+  if(btn){
+    btn.textContent=studentListVisible?'生徒リストを隠す':'生徒全員表示';
+    btn.setAttribute('aria-expanded',String(studentListVisible));
+    btn.classList.toggle('is-expanded',studentListVisible);
+  }
+  ['selectVisibleBtn','clearVisibleBtn','invertVisibleBtn'].forEach(id=>{
+    const action=$(id);
+    if(action)action.disabled=!studentListVisible;
+  });
+}
+function renderStudents(){
+  const list=studentListVisible?filtered():[];
+  $('listCount').textContent=`${list.length}人表示 / ${students.length}人取得`;
+  syncStudentListVisibility();
+  $('studentList').innerHTML=studentListVisible
+    ?(list.map(s=>`<div class="studentRow ${selected.has(s.id)?'selected':''}" data-id="${escapeHTML(s.id)}"><input type="checkbox" ${selected.has(s.id)?'checked':''}><b>${escapeHTML(s.name)}</b><span class="gradeBadge ${gradeClass(s.grade)}">${escapeHTML(s.grade)}</span><span>${escapeHTML(s.school)}</span></div>`).join('')||'<div class="muted" style="padding:12px">該当する生徒がいません。</div>')
+    :'';
+  if(studentListVisible)document.querySelectorAll('.studentRow').forEach(r=>r.onclick=()=>toggleStudent(r.dataset.id));
+  renderSelected();
+}
+function toggleStudentList(){
+  if(studentListVisible){
+    studentListVisible=false;
+  }else{
+    // The label promises every student; reset only filters, never selected recipients.
+    $('schoolFilter').value='全校舎';
+    $('nameFilter').value='';
+    activeGrades=new Set(['全生徒']);
+    renderGradeButtons();
+    studentListVisible=true;
+  }
+  renderStudents();
+}
+function showFilteredStudents(){
+  if(activeGrades.size===0){activeGrades=new Set(['全生徒']);renderGradeButtons()}
+  studentListVisible=true;
+  renderStudents();
+}
 function toggleStudent(id){const s=students.find(x=>x.id===id); if(!s)return; selected.has(id)?selected.delete(id):selected.set(id,s); renderStudents()}
 function renderSelected(){const arr=[...selected.values()];$('selectedCount').textContent=`${arr.length}人`; $('selectedSummary').classList.add('hidden'); $('selectedList').innerHTML=arr.length?arr.map(s=>`<div class="selectedItem"><span class="badge ${gradeClass(s.grade)}">${s.grade}</span><b>${s.name}さん</b><span>${s.school}</span><button class="chipX" title="解除" onclick="selected.delete('${s.id}');renderStudents();updatePreview()">×</button></div>`).join(''):'<span class="muted">まだ選択されていません。</span>'}
-function decideSelection(){activeGrades.clear(); $('nameFilter').value=''; renderGradeButtons(); renderStudents(); updatePreview(); document.getElementById('studentList')?.scrollIntoView({behavior:'smooth',block:'nearest'});}
+function decideSelection(){studentListVisible=false;activeGrades=new Set(['全生徒']);$('nameFilter').value='';renderGradeButtons();renderStudents();updatePreview();}
 function applyTemplate(){const id=$('templateSelect').value; currentTemplate=templates.find(t=>t.id===id); if(!currentTemplate)return; $('subjectInput').value=currentTemplate.subject; $('bodyInput').value=currentTemplate.body; updatePreview()}
 function previewPhone(){const arr=[...selected.values()]; if(arr.length===1){return arr[0].school==='大手町校'?'0568-27-9581':'0568-41-8937'} return '各生徒の校舎電話番号が入ります'}
 function escapeHTML(s){return String(s||'').replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[ch]||ch))}
@@ -94,12 +136,13 @@ function renderGradeButtons(){
 }
 function toggleGrade(g){
   if(g==='全生徒'){
-    if(activeGrades.has('全生徒')) activeGrades.clear();
+    if(activeGrades.has('全生徒')&&studentListVisible) activeGrades.clear();
     else activeGrades=new Set(['全生徒']);
   }else{
     activeGrades.delete('全生徒');
     activeGrades.has(g)?activeGrades.delete(g):activeGrades.add(g);
   }
+  studentListVisible=activeGrades.size>0;
   renderGradeButtons();
   renderStudents();
 }
@@ -110,6 +153,7 @@ async function load(){
   setInitialTimeSlot();
   syncDate();
   renderGradeButtons();
+  renderStudents();
 
   // Ver.31.2.2：まずブラウザ保存の生徒一覧を即表示し、裏で最新を取得します。
   const cached = localStorage.getItem('step_students_v314_roman');
@@ -324,7 +368,7 @@ async function checkScheduleSupport(){
   }catch(e){$('scheduleAvailability').textContent='予約機能を確認できません。予約一覧から再確認できます';}
 }
 function finishComposer(){
-  selected.clear();files=[];activeGrades=new Set(['全生徒']);sortMode='asc';
+  selected.clear();files=[];activeGrades=new Set(['全生徒']);sortMode='asc';studentListVisible=false;
   $('schoolFilter').value='全校舎';$('nameFilter').value='';$('fileInput').value='';
   $('deliveryMode').value='now';$('scheduledAtInput').value='';syncDeliveryMode();
   renderFiles();renderGradeButtons();renderStudents();updatePreview();
@@ -573,7 +617,7 @@ async function loadAbsences(options={}){
   }
 }
 window.archiveHistory=archiveHistory;window.restoreHistory=restoreHistory;window.deleteHistoryPermanent=deleteHistoryPermanent;
-document.addEventListener('DOMContentLoaded',()=>{load().catch(e=>alert(e.message)); $('dateDisplay').onclick=openNativeDate; $('dateInput').onchange=()=>{syncDate();updatePreview()}; ['timeSelect','customTime','subjectInput'].forEach(id=>$(id).oninput=updatePreview); $('templateSelect').onchange=applyTemplate; ['schoolFilter','nameFilter'].forEach(id=>$(id).oninput=renderStudents);  const refreshStudentsNow=async()=>{if(!confirm('生徒マスタから最新情報を取り込みますか？'))return; $('listCount').textContent='生徒情報を更新中…'; try{const r=await api.refreshStudents(); students=await api.getStudents(); localStorage.setItem('step_students_v314_roman', JSON.stringify(students)); selected.clear(); renderStudents(); alert('生徒情報を更新しました：'+(r.count||students.length)+'人');}catch(e){alert('更新エラー：'+e.message)}}; if($('refreshStudentsBtn')) $('refreshStudentsBtn').onclick=refreshStudentsNow; if($('refreshStudentsTopBtn')) $('refreshStudentsTopBtn').onclick=refreshStudentsNow; $('selectVisibleBtn').onclick=()=>{filtered().forEach(s=>selected.set(s.id,s));renderStudents()}; $('clearVisibleBtn').onclick=()=>{filtered().forEach(s=>selected.delete(s.id));renderStudents()}; $('invertVisibleBtn').onclick=()=>{filtered().forEach(s=>selected.has(s.id)?selected.delete(s.id):selected.set(s.id,s));renderStudents()}; $('clearAllSelectedBtn').onclick=()=>{selected.clear();renderStudents();updatePreview()}; if($('decideSelectionBtn')) $('decideSelectionBtn').onclick=decideSelection; $('clearGradeBtn').onclick=()=>{activeGrades.clear();renderGradeButtons();renderStudents()}; $('sortAscBtn').onclick=()=>{sortMode='asc';renderStudents()}; $('sortDescBtn').onclick=()=>{sortMode='desc';renderStudents()}; $('toggleBodyBtn').onclick=()=>$('bodyEditor').classList.toggle('hidden'); $('saveBodyBtn').onclick=updatePreview; $('sendBtn').onclick=send; $('fileInput').onchange=e=>addFiles(e.target.files); renderFiles(); const dz=$('dropZone'); dz.ondragover=e=>{e.preventDefault();dz.classList.add('drag')}; dz.ondragleave=()=>dz.classList.remove('drag'); dz.ondrop=e=>{e.preventDefault();dz.classList.remove('drag');addFiles(e.dataTransfer.files)}; $('absenceTab').onclick=()=>{$('absencePanel').classList.remove('hidden');$('historyPanel').classList.add('hidden');$('absenceTab').classList.add('active');$('historyTab').classList.remove('active')}; $('historyTab').onclick=()=>{$('historyPanel').classList.remove('hidden');$('absencePanel').classList.add('hidden');$('historyTab').classList.add('active');$('absenceTab').classList.remove('active');resetHistoryFilters();loadHistory()}; $('reloadHistory').onclick=()=>{showNormalHistoryControls();loadHistory()}; const clearHistBtn=$('clearHistorySearchBtn'); if(clearHistBtn) clearHistBtn.onclick=()=>{resetHistoryFilters();loadHistory()}; if($('refreshHistoryBtn')) $('refreshHistoryBtn').onclick=()=>loadHistory(); if($('showArchiveBtn')) $('showArchiveBtn').onclick=()=>{historyMode='archive';$('showArchiveBtn').classList.add('hidden');$('showNormalHistoryBtn').classList.remove('hidden');loadHistory()}; if($('showNormalHistoryBtn')) $('showNormalHistoryBtn').onclick=()=>{showNormalHistoryControls();loadHistory()}; const refreshAbsenceBtn=$('refreshAbsenceCacheBtn'); if(refreshAbsenceBtn) refreshAbsenceBtn.onclick=()=>{
+document.addEventListener('DOMContentLoaded',()=>{load().catch(e=>alert(e.message)); $('dateDisplay').onclick=openNativeDate; $('dateInput').onchange=()=>{syncDate();updatePreview()}; ['timeSelect','customTime','subjectInput'].forEach(id=>$(id).oninput=updatePreview); $('templateSelect').onchange=applyTemplate; ['schoolFilter','nameFilter'].forEach(id=>$(id).oninput=showFilteredStudents); $('toggleStudentListBtn').onclick=toggleStudentList;  const refreshStudentsNow=async()=>{if(!confirm('生徒マスタから最新情報を取り込みますか？'))return; $('listCount').textContent='生徒情報を更新中…'; try{const r=await api.refreshStudents(); students=await api.getStudents(); localStorage.setItem('step_students_v314_roman', JSON.stringify(students)); selected.clear(); renderStudents(); alert('生徒情報を更新しました：'+(r.count||students.length)+'人');}catch(e){alert('更新エラー：'+e.message)}}; if($('refreshStudentsBtn')) $('refreshStudentsBtn').onclick=refreshStudentsNow; if($('refreshStudentsTopBtn')) $('refreshStudentsTopBtn').onclick=refreshStudentsNow; $('selectVisibleBtn').onclick=()=>{filtered().forEach(s=>selected.set(s.id,s));renderStudents()}; $('clearVisibleBtn').onclick=()=>{filtered().forEach(s=>selected.delete(s.id));renderStudents()}; $('invertVisibleBtn').onclick=()=>{filtered().forEach(s=>selected.has(s.id)?selected.delete(s.id):selected.set(s.id,s));renderStudents()}; $('clearAllSelectedBtn').onclick=()=>{selected.clear();renderStudents();updatePreview()}; if($('decideSelectionBtn')) $('decideSelectionBtn').onclick=decideSelection; $('clearGradeBtn').onclick=()=>{activeGrades.clear();studentListVisible=false;renderGradeButtons();renderStudents()}; $('sortAscBtn').onclick=()=>{sortMode='asc';renderStudents()}; $('sortDescBtn').onclick=()=>{sortMode='desc';renderStudents()}; $('toggleBodyBtn').onclick=()=>$('bodyEditor').classList.toggle('hidden'); $('saveBodyBtn').onclick=updatePreview; $('sendBtn').onclick=send; $('fileInput').onchange=e=>addFiles(e.target.files); renderFiles(); const dz=$('dropZone'); dz.ondragover=e=>{e.preventDefault();dz.classList.add('drag')}; dz.ondragleave=()=>dz.classList.remove('drag'); dz.ondrop=e=>{e.preventDefault();dz.classList.remove('drag');addFiles(e.dataTransfer.files)}; $('absenceTab').onclick=()=>{$('absencePanel').classList.remove('hidden');$('historyPanel').classList.add('hidden');$('absenceTab').classList.add('active');$('historyTab').classList.remove('active')}; $('historyTab').onclick=()=>{$('historyPanel').classList.remove('hidden');$('absencePanel').classList.add('hidden');$('historyTab').classList.add('active');$('absenceTab').classList.remove('active');resetHistoryFilters();loadHistory()}; $('reloadHistory').onclick=()=>{showNormalHistoryControls();loadHistory()}; const clearHistBtn=$('clearHistorySearchBtn'); if(clearHistBtn) clearHistBtn.onclick=()=>{resetHistoryFilters();loadHistory()}; if($('refreshHistoryBtn')) $('refreshHistoryBtn').onclick=()=>loadHistory(); if($('showArchiveBtn')) $('showArchiveBtn').onclick=()=>{historyMode='archive';$('showArchiveBtn').classList.add('hidden');$('showNormalHistoryBtn').classList.remove('hidden');loadHistory()}; if($('showNormalHistoryBtn')) $('showNormalHistoryBtn').onclick=()=>{showNormalHistoryControls();loadHistory()}; const refreshAbsenceBtn=$('refreshAbsenceCacheBtn'); if(refreshAbsenceBtn) refreshAbsenceBtn.onclick=()=>{
     if(absenceRefreshPromise)return;
     const status=$('absenceAutoStatus');
 

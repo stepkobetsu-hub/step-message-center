@@ -43,18 +43,7 @@
       :'<span class="muted">まだ選択されていません。</span>';
   };
 
-  decideSelection=function(){
-    if(selected.size===0){
-      activeGrades=new Set(['全生徒']);
-    }else{
-      activeGrades.clear();
-    }
-    $('nameFilter').value='';
-    renderGradeButtons();
-    renderStudents();
-    updatePreview();
-    document.getElementById('studentList')?.scrollIntoView({behavior:'smooth',block:'nearest'});
-  };
+  // 決定時のリスト折りたたみは app.js の decideSelection() に統一。
 
   document.addEventListener('DOMContentLoaded',()=>{
     const clearAll=$('clearAllSelectedBtn');
