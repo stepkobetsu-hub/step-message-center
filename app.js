@@ -268,6 +268,9 @@ function showConfirm(delivery=null,payload=null,recipients=null){
   const arr=recipients||[...selected.values()];
   const title=payload?payload.subject:$('subjectInput').value;
   const attachments=payload?payload.attachments:files;
+  const confirmTemplate=payload?(templates.find(t=>t.id===payload.templateId)||(currentTemplate?.id===payload.templateId?currentTemplate:{id:payload.templateId})):currentTemplate;
+  const showFreeBody=isFreeTemplate(confirmTemplate);
+  const freeBody=String(payload?payload.body??'':$('bodyInput').value??'');
   const d=jpShort(payload?payload.dateValue:$('dateInput').value);
   const t=payload?payload.timeText:timeText();
   const isTokkun=(payload?payload.templateId:(currentTemplate?.id||'')).includes('tokkun');
@@ -286,7 +289,7 @@ function showConfirm(delivery=null,payload=null,recipients=null){
       ${delivery?'<div class="scheduledConfirmBanner">予約配信</div>':''}
       <h2 id="confirmTitle">${delivery?'予約内容の最終確認':'送信内容の最終確認'}</h2>
       <p id="confirmWarning" class="confirmWarning">内容を十分に確認してから送信してください</p>
-      <div class="confirmMain">
+      <div class="confirmMain${showFreeBody?' confirmMainFree':''}">
         <div class="confirmRecipients">
           <h3>送信先 <span>（${arr.length}名）</span></h3>
           <ul>${arr.map(s=>`<li><span class="gradeBadge ${gradeClass(s.grade)}">${escapeHTML(s.grade)}</span><strong>${escapeHTML(s.name)}さん</strong></li>`).join('')}</ul>
@@ -297,6 +300,7 @@ function showConfirm(delivery=null,payload=null,recipients=null){
           <div class="confirmSubject"><dt>件名</dt><dd>${escapeHTML(title)}</dd></div>
           <div class="confirmAttachments"><dt>添付ファイル（${attachments.length}件）</dt><dd>${attachments.length?attachments.map(f=>escapeHTML(f.name)).join('<br>'):'なし'}</dd></div>
           ${showDate?`<div><dt>案内日時</dt><dd>${escapeHTML(guideDateText)}</dd></div>`:''}
+          ${showFreeBody?`<div class="confirmFreeBody"><dt id="confirmFreeBodyLabel">自由記述の本文</dt><dd class="confirmFreeBodyScroll" tabindex="0" role="region" aria-labelledby="confirmFreeBodyLabel">${freeBody.trim()?escapeHTML(freeBody):'（本文なし）'}</dd></div>`:''}
         </dl>
       </div>
       <div class="confirmActions">
