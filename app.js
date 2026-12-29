@@ -227,11 +227,77 @@ function showSendResult(res){let m=$('sendModal'); if(!m){m=document.createEleme
 function createSendRequestId(){return `step-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,12)}`}
 function readSendRequests(){try{return JSON.parse(localStorage.getItem(SEND_LOG_STORAGE_KEY)||'[]')}catch(e){return[]}}
 function rememberSendRequest(item){const list=readSendRequests().filter(x=>x.id!==item.id);list.unshift(item);localStorage.setItem(SEND_LOG_STORAGE_KEY,JSON.stringify(list.slice(0,20)))}
-function stateClass(item){if(item.delivered)return 'deliveryOk';if(item.error)return 'deliveryError';return 'deliveryPending'}
-function investigationSummary(result){if(!result?.found)return '<div class="deliveryUnknown">送信記録はまだ見つかりません。少し待ってからもう一度確認してください。再送はまだ行わないでください。</div>';return result.items.map(item=>`<div class="deliveryItem ${stateClass(item)}"><b>${escapeHTML(item.studentName||'送信先')}</b><span>${escapeHTML(item.state||'送信受付')}</span><small>${escapeHTML(item.sentAt||'')}</small>${item.error?`<div>${escapeHTML(item.error)}</div>`:''}</div>`).join('')}
-async function investigateSend(requestId,targetId='sendInvestigationResult'){const target=$(targetId);if(target)target.innerHTML='<div class="muted">送信ログを調査しています…</div>';try{const result=await api.investigateSend(requestId);if(target)target.innerHTML=investigationSummary(result);return result}catch(e){if(target)target.innerHTML=`<div class="deliveryUnknown">調査できませんでした：${escapeHTML(e.message||e)}</div>`;throw e}}
-function showSendError(e,requestId){let m=$('sendModal'); if(!m){m=document.createElement('div');m.id='sendModal';m.className='modalOverlay';document.body.appendChild(m)} m.innerHTML=`<div class="modalBox warn"><h2>送信結果を確認できませんでした</h2><pre class="errorList">${escapeHTML(e.message||e)}</pre><p>実際には送信できている場合があります。再送する前に調査してください。</p><div id="sendInvestigationResult"></div><div class="modalActions"><button id="investigateSendBtn" class="btn primary">送信できたかを調査する</button><button class="btn" onclick="document.getElementById('sendModal').classList.add('hidden')">閉じる</button></div></div>`; m.classList.remove('hidden');$('investigateSendBtn').onclick=()=>investigateSend(requestId)}
-async function showDeliveryLog(){let m=$('deliveryLogModal');if(!m){m=document.createElement('div');m.id='deliveryLogModal';m.className='modalOverlay';document.body.appendChild(m)}const list=readSendRequests();m.innerHTML=`<div class="modalBox deliveryLogModal" role="dialog" aria-modal="true" aria-labelledby="deliveryLogTitle"><div class="deliveryLogHead"><h2 id="deliveryLogTitle">この端末の送信ログ</h2><button type="button" class="deliveryLogClose" aria-label="送信ログを閉じる">×</button></div><div id="deliveryLogList">${list.length?list.map(x=>`<button class="deliveryLogRow" data-request-id="${escapeHTML(x.id)}"><b>${escapeHTML(x.names||'送信先')}</b><span>${escapeHTML(x.createdAt||'')}</span><small>結果を確認</small></button>`).join(''):'<div class="muted">この端末の送信記録はまだありません。</div>'}</div><button type="button" class="btn deliveryLogBottomClose">閉じる</button></div>`;const close=()=>m.classList.add('hidden');m.querySelectorAll('.deliveryLogClose,.deliveryLogBottomClose').forEach(btn=>btn.onclick=close);m.onclick=e=>{if(e.target===m)close()};m.onkeydown=e=>{if(e.key==='Escape')close()};m.classList.remove('hidden');m.querySelector('.deliveryLogClose')?.focus();m.querySelectorAll('.deliveryLogRow').forEach(btn=>btn.onclick=async()=>{btn.disabled=true;const label=btn.querySelector('b')?.textContent||'';const result=await api.investigateSend(btn.dataset.requestId).catch(e=>({found:false,error:e.message}));btn.outerHTML=`<div class="deliveryLogDetail"><b>${escapeHTML(label)}</b>${result.error?`<div class="deliveryUnknown">${escapeHTML(result.error)}</div>`:investigationSummary(result)}</div>`})}
+function stateClass(item){
+  if(item.error||/失敗|不達|拒否|エラー|配信不可|bounce|blocked|failed|rejected|undelivered|invalid|spam|error/i.test(String(item.state||'')))return 'deliveryError';
+  if(item.delivered||/配信完了|送信完了|delivered/i.test(String(item.state||'')))return 'deliveryOk';
+  return 'deliveryPending';
+}
+function investigationNames(names){
+  return (Array.isArray(names)?names:String(names||'').split('、')).map(name=>String(name).trim()).filter(Boolean);
+}
+function investigationSummary(result,expectedNames=[]){
+  const items=Array.isArray(result?.items)?result.items:[];
+  const groups={
+    deliveryError:items.filter(item=>stateClass(item)==='deliveryError'),
+    deliveryPending:items.filter(item=>stateClass(item)==='deliveryPending'),
+    deliveryOk:items.filter(item=>stateClass(item)==='deliveryOk')
+  };
+  const normalize=name=>String(name||'').replace(/\s+/g,'');
+  const loggedNames=new Set(items.map(item=>normalize(item.studentName)).filter(Boolean));
+  const missing=investigationNames(expectedNames).filter(name=>!loggedNames.has(normalize(name)));
+  const summary=`<div class="investigationCounts" aria-label="メール単位の配信記録">
+    <div class="deliveryError"><b>${groups.deliveryError.length}件</b><span>失敗・要確認</span></div>
+    <div class="deliveryPending"><b>${groups.deliveryPending.length}件</b><span>到達未確認</span></div>
+    <div class="deliveryOk"><b>${groups.deliveryOk.length}件</b><span>配信完了</span></div>
+  </div><p class="muted">メール単位の件数です。送信受付は未送信ではありません。</p>`;
+  const missingBlock=missing.length?`<div class="deliveryUnknown"><b>個別ログなし：${missing.length}人</b><div>${missing.map(escapeHTML).join('、')}</div><small>同一メールアドレスへの送信、ログ反映待ちなどの場合があります。失敗と断定せず、配信履歴も確認してください。</small></div>`:'';
+  if(!result?.found&&!items.length)return summary+missingBlock+'<div class="deliveryUnknown">送信記録はまだ見つかりません。少し待ってからもう一度確認してください。再送はまだ行わないでください。</div>';
+  const rows=Object.values(groups).flat().map(item=>`<div class="deliveryItem ${stateClass(item)}"><b>${escapeHTML(item.studentName||'送信先')}</b><span>${escapeHTML(item.state||'到達未確認')}</span><small>${escapeHTML(item.sentAt||'')}</small>${item.error?`<div>${escapeHTML(item.error)}</div>`:''}</div>`).join('');
+  return summary+missingBlock+rows;
+}
+async function investigateSend(requestId,targetId='sendInvestigationResult',expectedNames=[]){
+  const target=$(targetId);
+  if(target)target.innerHTML='<div class="muted">送信ログを調査しています…</div>';
+  try{
+    const result=await api.investigateSend(requestId);
+    if(target)target.innerHTML=investigationSummary(result,expectedNames);
+    return result;
+  }catch(e){
+    if(target)target.innerHTML=`<div class="deliveryUnknown">調査できませんでした：${escapeHTML(e.message||e)}</div>`;
+    throw e;
+  }
+}
+function showSendError(e,requestId){
+  let m=$('sendInvestigationModal');
+  if(!m){m=document.createElement('div');m.id='sendInvestigationModal';m.className='modalOverlay';document.body.appendChild(m)}
+  // Separate from the send-progress modal so closing a report never interferes with an active send.
+  $('sendModal')?.classList.add('hidden');
+  const expectedNames=investigationNames(readSendRequests().find(item=>item.id===requestId)?.names);
+  m.innerHTML=`<section class="modalBox warn sendInvestigationBox" role="dialog" aria-modal="true" aria-labelledby="sendInvestigationTitle">
+    <header class="deliveryLogHead"><h2 id="sendInvestigationTitle">送信結果を確認</h2><button type="button" class="deliveryLogClose" aria-label="閉じる">×</button></header>
+    <div class="sendInvestigationScroll" tabindex="0" aria-label="配信確認結果">
+      <p>画面への送信結果の応答を確認できませんでした。実際には送信できている場合があります。</p>
+      <details class="muted"><summary>通信エラーの詳細</summary><pre class="errorList">${escapeHTML(e.message||e)}</pre></details>
+      <div id="sendInvestigationResult" aria-live="polite"><div class="deliveryUnknown">下のボタンで送信記録を確認できます。再送はまだ行わないでください。</div></div>
+    </div>
+    <footer class="modalActions sendInvestigationActions"><button id="investigateSendBtn" type="button" class="btn primary">送信できたかを調査する</button><button type="button" class="btn investigationClose">閉じる</button></footer>
+  </section>`;
+  const close=()=>{m.classList.add('hidden');$('sendBtn')?.focus()};
+  m.querySelectorAll('.deliveryLogClose,.investigationClose').forEach(btn=>btn.onclick=close);
+  m.onclick=event=>{if(event.target===m)close()};
+  m.onkeydown=event=>{if(event.key==='Escape'){event.preventDefault();close()}};
+  m.classList.remove('hidden');
+  m.querySelector('.deliveryLogClose')?.focus();
+  const btn=$('investigateSendBtn');
+  btn.onclick=async()=>{
+    if(btn.disabled)return;
+    btn.disabled=true;btn.textContent='調査中…';
+    try{await investigateSend(requestId,'sendInvestigationResult',expectedNames)}
+    catch(ignore){}
+    finally{btn.disabled=false;btn.textContent='送信ログを再確認'}
+  };
+}
+async function showDeliveryLog(){let m=$('deliveryLogModal');if(!m){m=document.createElement('div');m.id='deliveryLogModal';m.className='modalOverlay';document.body.appendChild(m)}const list=readSendRequests();m.innerHTML=`<div class="modalBox deliveryLogModal" role="dialog" aria-modal="true" aria-labelledby="deliveryLogTitle"><div class="deliveryLogHead"><h2 id="deliveryLogTitle">この端末の送信ログ</h2><button type="button" class="deliveryLogClose" aria-label="送信ログを閉じる">×</button></div><div id="deliveryLogList">${list.length?list.map(x=>`<button class="deliveryLogRow" data-request-id="${escapeHTML(x.id)}"><b>${escapeHTML(x.names||'送信先')}</b><span>${escapeHTML(x.createdAt||'')}</span><small>結果を確認</small></button>`).join(''):'<div class="muted">この端末の送信記録はまだありません。</div>'}</div><button type="button" class="btn deliveryLogBottomClose">閉じる</button></div>`;const close=()=>m.classList.add('hidden');m.querySelectorAll('.deliveryLogClose,.deliveryLogBottomClose').forEach(btn=>btn.onclick=close);m.onclick=e=>{if(e.target===m)close()};m.onkeydown=e=>{if(e.key==='Escape')close()};m.classList.remove('hidden');m.querySelector('.deliveryLogClose')?.focus();m.querySelectorAll('.deliveryLogRow').forEach(btn=>btn.onclick=async()=>{btn.disabled=true;const label=btn.querySelector('b')?.textContent||'';const result=await api.investigateSend(btn.dataset.requestId).catch(e=>({found:false,error:e.message}));btn.outerHTML=`<div class="deliveryLogDetail"><b>${escapeHTML(label)}</b>${result.error?`<div class="deliveryUnknown">${escapeHTML(result.error)}</div>`:investigationSummary(result,investigationNames(label))}</div>`})}
 function ensureDeliveryLogButton(){const top=document.querySelector('.top>div:last-child');if(!top||$('deliveryLogBtn'))return;const btn=document.createElement('button');btn.id='deliveryLogBtn';btn.type='button';btn.className='systemNavButton deliveryLogBtn';btn.textContent='送信ログ確認';btn.onclick=showDeliveryLog;const related=top.querySelector('.systemNav');if(related)related.insertBefore(btn,$('scheduledListTopBtn'));else top.prepend(btn)}
 let sendingBusy=false, pendingSchedule=null, scheduledSupport=false;
 function scheduleSelection(){

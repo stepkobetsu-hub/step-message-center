@@ -47,7 +47,8 @@ function jsonp(action, params = {}) {
 
 async function postJsonOnce(payload) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 60000);
+  const timeoutMs = payload?.action === 'sendSelected' ? 300000 : 60000;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try{
     const res = await fetch(API_URL, {
       method: 'POST',
