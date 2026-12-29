@@ -237,3 +237,8 @@
 .studentListActions{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
 .studentListActions .btn:disabled{opacity:.45;cursor:not-allowed}
 @media(max-width:600px){.studentListCountGroup{flex:1 1 100%}.btn.studentListToggle{flex:1 1 160px;min-width:160px}.studentListActions{width:100%}}
+
+/* Free-writing mode: complete the body before displaying its preview. */
+.btn.bodyCompleteBtn{min-width:200px;min-height:46px;font-size:16px;font-weight:800;padding:10px 22px}
+#preview:focus-visible{outline:3px solid #9ec4ec;outline-offset:2px}
+@media(max-width:600px){.btn.bodyCompleteBtn{width:100%}}
