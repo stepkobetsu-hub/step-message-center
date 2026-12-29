@@ -238,7 +238,19 @@
 .studentListActions .btn:disabled{opacity:.45;cursor:not-allowed}
 @media(max-width:600px){.studentListCountGroup{flex:1 1 100%}.btn.studentListToggle{flex:1 1 160px;min-width:160px}.studentListActions{width:100%}}
 
-/* Free-writing mode: complete the body before displaying its preview. */
-.btn.bodyCompleteBtn{min-width:200px;min-height:46px;font-size:16px;font-weight:800;padding:10px 22px}
+/* Free-writing mode: floating completion button inside the lower-right of the writing frame.
+   A reserved action area keeps the button out of the scrollable text. */
+.freeBodyMode .bodyInputFrame{position:relative;border:1px solid #b8d1ee;border-radius:10px;background:#fff;padding:0 0 68px;min-width:0}
+.freeBodyMode .bodyInputFrame:focus-within{border-color:#0867c6;box-shadow:0 0 0 2px rgba(8,103,198,.12)}
+.freeBodyMode #bodyInput{display:block;border:0;border-radius:10px;background:transparent;outline:none;box-shadow:none;resize:vertical;min-height:190px}
+.bodyInputActions #saveBodyBtn{margin-top:8px}
+.freeBodyMode .bodyInputActions{position:absolute;right:12px;bottom:10px;display:flex;align-items:center;gap:6px;max-width:calc(100% - 24px)}
+.freeBodyMode .bodyInputActions #saveBodyBtn{margin-top:0}
+.freeBodyMode .btn.bodyCompleteBtn{flex:1 1 200px;width:200px;min-width:0;min-height:46px;font-size:16px;font-weight:800;padding:10px 18px;box-shadow:0 4px 10px rgba(7,90,168,.25)}
+.freeBodyMode .foldCompleteBtn{flex:none;min-width:42px;min-height:44px;padding:4px 10px;font-size:22px;line-height:1;background:#eef6ff}
+.freeBodyMode.freeCompleteFolded .bodyInputFrame{padding-bottom:45px}
+.freeBodyMode.freeCompleteFolded .bodyInputActions{bottom:7px}
+.freeBodyMode.freeCompleteFolded .foldCompleteBtn{min-height:32px;font-size:12px;padding:6px 10px;box-shadow:0 2px 5px rgba(7,90,168,.12)}
+.freeBodyMode .bodyCompleteBtn:focus-visible,.freeBodyMode .foldCompleteBtn:focus-visible{outline:3px solid #f9c74f;outline-offset:2px}
 #preview:focus-visible{outline:3px solid #9ec4ec;outline-offset:2px}
-@media(max-width:600px){.btn.bodyCompleteBtn{width:100%}}
+@media(max-width:600px){.freeBodyMode .btn.bodyCompleteBtn{flex-basis:160px;width:160px;font-size:15px}}
