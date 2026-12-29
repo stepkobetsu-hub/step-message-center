@@ -202,3 +202,12 @@
 /* よく使う入退室ログを見つけやすくする */
 .systemNav .systemNavButton.checkinLogLink{background:#fbbf24;color:#422006;border-color:#d97706;box-shadow:0 2px 6px rgba(180,83,9,.2)}
 .systemNav .systemNavButton.checkinLogLink:hover{background:#f59e0b;color:#422006;border-color:#b45309}
+
+/* Attachment composer and final confirmation */
+.attachmentCount{font-size:13px;color:#567;margin:8px 0 4px;font-weight:700}
+.attachmentRow{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid #d5e4f3;border-radius:8px;padding:5px 8px;margin-top:5px;background:#fbfdff}
+.attachmentName{flex:1;min-width:0;overflow-wrap:anywhere}
+.attachmentRemove{flex:none;min-height:32px;background:#fff4f5;font-size:13px}
+.attachmentRemove:hover:not(:disabled){background:#ffe4e7}
+.attachmentRemove:disabled{opacity:.5;cursor:not-allowed}
+.confirmAttachments dd{overflow-wrap:anywhere;white-space:normal}
