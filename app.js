@@ -121,11 +121,45 @@ function showFilteredStudents(){
 function toggleStudent(id){const s=students.find(x=>x.id===id); if(!s)return; selected.has(id)?selected.delete(id):selected.set(id,s); renderStudents()}
 function renderSelected(){const arr=[...selected.values()];$('selectedCount').textContent=`${arr.length}人`; $('selectedSummary').classList.add('hidden'); $('selectedList').innerHTML=arr.length?arr.map(s=>`<div class="selectedItem"><span class="badge ${gradeClass(s.grade)}">${s.grade}</span><b>${s.name}さん</b><span>${s.school}</span><button class="chipX" title="解除" onclick="selected.delete('${s.id}');renderStudents();updatePreview()">×</button></div>`).join(''):'<span class="muted">まだ選択されていません。</span>'}
 function decideSelection(){studentListVisible=false;activeGrades=new Set(['全生徒']);$('nameFilter').value='';renderGradeButtons();renderStudents();updatePreview();}
-function applyTemplate(){const id=$('templateSelect').value; currentTemplate=templates.find(t=>t.id===id); if(!currentTemplate)return; $('subjectInput').value=currentTemplate.subject; $('bodyInput').value=currentTemplate.body; updatePreview()}
+function isFreeTemplate(template=currentTemplate){
+  return String(template?.id||'').toLowerCase()==='free'||String(template?.name||template?.title||'').trim()==='自由記述';
+}
+function defaultTemplateBody(template){
+  return isFreeTemplate(template)?'':String(template?.body||'');
+}
+function syncBodyEditorMode(preserveEditor=false){
+  const free=isFreeTemplate();
+  $('templatePreview').classList.toggle('hidden',free);
+  if(free)$('bodyEditor').classList.remove('hidden');
+  else if(!preserveEditor)$('bodyEditor').classList.add('hidden');
+  $('saveBodyBtn').classList.toggle('hidden',free);
+  $('bodyInput').placeholder=free?'本文を入力してください':'';
+}
+function applyTemplate({preserveDraft=false,preserveEditor=false}={}){
+  const id=$('templateSelect').value;
+  currentTemplate=templates.find(t=>t.id===id);
+  if(!currentTemplate)return;
+  if(!preserveDraft){
+    $('subjectInput').value=String(currentTemplate.subject||'');
+    $('bodyInput').value=defaultTemplateBody(currentTemplate);
+  }
+  syncBodyEditorMode(preserveEditor);
+  updatePreview();
+}
+function refreshTemplateChoices(list){
+  const previous=currentTemplate;
+  const previousId=$('templateSelect').value;
+  const draftEdited=previous&&($('subjectInput').value!==String(previous.subject||'')||$('bodyInput').value!==defaultTemplateBody(previous));
+  templates=list||[];
+  $('templateSelect').innerHTML=templates.map(t=>`<option value="${escapeHTML(t.id)}">${escapeHTML(t.name)}</option>`).join('');
+  const sameSelection=previous&&templates.some(t=>t.id===previousId);
+  if(sameSelection)$('templateSelect').value=previousId;
+  applyTemplate({preserveDraft:!!(sameSelection&&draftEdited),preserveEditor:!!sameSelection});
+}
 function previewPhone(){const arr=[...selected.values()]; if(arr.length===1){return arr[0].school==='大手町校'?'0568-27-9581':'0568-41-8937'} return '各生徒の校舎電話番号が入ります'}
 function escapeHTML(s){return String(s||'').replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[ch]||ch))}
 function makeBody(){let b=$('bodyInput').value||''; const d=$('dateInput').value; const t=timeText(); const arr=[...selected.values()]; const sample=arr.length>=2?'__EACH_STUDENT_NAME__':(arr[0]?.name||'山田太郎'); const dateFull=jpShort(d); const weekday=W[new Date(d+'T00:00:00').getDay()]; return b.replaceAll('{{日付}}（{{曜日}}）',dateFull).replaceAll('{{日付}}{{曜日}}',dateFull).replaceAll('{{生徒名}}',sample).replaceAll('{{日付}}',dateFull).replaceAll('{{曜日}}',weekday).replaceAll('{{時間帯}}',t).replaceAll('{{電話番号}}',previewPhone())}
-function updatePreview(){ const raw=makeBody(); const html=escapeHTML(raw).replaceAll('__EACH_STUDENT_NAME__','<span class="previewPlaceholder">〈各々の生徒名が入ります〉</span>'); $('preview').innerHTML=html }
+function updatePreview(){ if(isFreeTemplate())return; const raw=makeBody(); const html=escapeHTML(raw).replaceAll('__EACH_STUDENT_NAME__','<span class="previewPlaceholder">〈各々の生徒名が入ります〉</span>'); $('preview').innerHTML=html }
 function buildAttachments(){return Promise.all(files.map(f=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res({name:f.name,type:f.type,data:r.result.split(',')[1]});r.onerror=rej;r.readAsDataURL(f)})))}
 
 const GRADE_OPTIONS=['全生徒','全小学生','全中学生','全高校生','小1','小2','小3','小4','小5','小6','中1','中2','中3','高1','高2','高3'];
@@ -167,19 +201,15 @@ async function load(){
   const cachedTemplates = localStorage.getItem('step_templates_v313');
   if(cachedTemplates){
     try{
-      templates = JSON.parse(cachedTemplates) || [];
-      $('templateSelect').innerHTML=templates.map(t=>`<option value="${t.id}">${t.name}</option>`).join('');
-      applyTemplate();
+      refreshTemplateChoices(JSON.parse(cachedTemplates)||[]);
     }catch(e){}
   }
 
   // Ver.31.6：テンプレート・生徒・欠席を同時に確認する。
   // どれか1つのApps Script通信が遅くても、他の表示開始を待たせない。
   api.getTemplates().then(list=>{
-    templates=list||[];
+    refreshTemplateChoices(list||[]);
     localStorage.setItem('step_templates_v313', JSON.stringify(templates));
-    $('templateSelect').innerHTML=templates.map(t=>`<option value="${t.id}">${t.name}</option>`).join('');
-    applyTemplate();
   }).catch(e=>{
     if(!templates.length) alert('テンプレートの読み込みに失敗しました：'+e.message);
   });
@@ -617,7 +647,7 @@ async function loadAbsences(options={}){
   }
 }
 window.archiveHistory=archiveHistory;window.restoreHistory=restoreHistory;window.deleteHistoryPermanent=deleteHistoryPermanent;
-document.addEventListener('DOMContentLoaded',()=>{load().catch(e=>alert(e.message)); $('dateDisplay').onclick=openNativeDate; $('dateInput').onchange=()=>{syncDate();updatePreview()}; ['timeSelect','customTime','subjectInput'].forEach(id=>$(id).oninput=updatePreview); $('templateSelect').onchange=applyTemplate; ['schoolFilter','nameFilter'].forEach(id=>$(id).oninput=showFilteredStudents); $('toggleStudentListBtn').onclick=toggleStudentList;  const refreshStudentsNow=async()=>{if(!confirm('生徒マスタから最新情報を取り込みますか？'))return; $('listCount').textContent='生徒情報を更新中…'; try{const r=await api.refreshStudents(); students=await api.getStudents(); localStorage.setItem('step_students_v314_roman', JSON.stringify(students)); selected.clear(); renderStudents(); alert('生徒情報を更新しました：'+(r.count||students.length)+'人');}catch(e){alert('更新エラー：'+e.message)}}; if($('refreshStudentsBtn')) $('refreshStudentsBtn').onclick=refreshStudentsNow; if($('refreshStudentsTopBtn')) $('refreshStudentsTopBtn').onclick=refreshStudentsNow; $('selectVisibleBtn').onclick=()=>{filtered().forEach(s=>selected.set(s.id,s));renderStudents()}; $('clearVisibleBtn').onclick=()=>{filtered().forEach(s=>selected.delete(s.id));renderStudents()}; $('invertVisibleBtn').onclick=()=>{filtered().forEach(s=>selected.has(s.id)?selected.delete(s.id):selected.set(s.id,s));renderStudents()}; $('clearAllSelectedBtn').onclick=()=>{selected.clear();renderStudents();updatePreview()}; if($('decideSelectionBtn')) $('decideSelectionBtn').onclick=decideSelection; $('clearGradeBtn').onclick=()=>{activeGrades.clear();studentListVisible=false;renderGradeButtons();renderStudents()}; $('sortAscBtn').onclick=()=>{sortMode='asc';renderStudents()}; $('sortDescBtn').onclick=()=>{sortMode='desc';renderStudents()}; $('toggleBodyBtn').onclick=()=>$('bodyEditor').classList.toggle('hidden'); $('saveBodyBtn').onclick=updatePreview; $('sendBtn').onclick=send; $('fileInput').onchange=e=>addFiles(e.target.files); renderFiles(); const dz=$('dropZone'); dz.ondragover=e=>{e.preventDefault();dz.classList.add('drag')}; dz.ondragleave=()=>dz.classList.remove('drag'); dz.ondrop=e=>{e.preventDefault();dz.classList.remove('drag');addFiles(e.dataTransfer.files)}; $('absenceTab').onclick=()=>{$('absencePanel').classList.remove('hidden');$('historyPanel').classList.add('hidden');$('absenceTab').classList.add('active');$('historyTab').classList.remove('active')}; $('historyTab').onclick=()=>{$('historyPanel').classList.remove('hidden');$('absencePanel').classList.add('hidden');$('historyTab').classList.add('active');$('absenceTab').classList.remove('active');resetHistoryFilters();loadHistory()}; $('reloadHistory').onclick=()=>{showNormalHistoryControls();loadHistory()}; const clearHistBtn=$('clearHistorySearchBtn'); if(clearHistBtn) clearHistBtn.onclick=()=>{resetHistoryFilters();loadHistory()}; if($('refreshHistoryBtn')) $('refreshHistoryBtn').onclick=()=>loadHistory(); if($('showArchiveBtn')) $('showArchiveBtn').onclick=()=>{historyMode='archive';$('showArchiveBtn').classList.add('hidden');$('showNormalHistoryBtn').classList.remove('hidden');loadHistory()}; if($('showNormalHistoryBtn')) $('showNormalHistoryBtn').onclick=()=>{showNormalHistoryControls();loadHistory()}; const refreshAbsenceBtn=$('refreshAbsenceCacheBtn'); if(refreshAbsenceBtn) refreshAbsenceBtn.onclick=()=>{
+document.addEventListener('DOMContentLoaded',()=>{load().catch(e=>alert(e.message)); $('dateDisplay').onclick=openNativeDate; $('dateInput').onchange=()=>{syncDate();updatePreview()}; ['timeSelect','customTime','subjectInput'].forEach(id=>$(id).oninput=updatePreview); $('templateSelect').onchange=()=>applyTemplate(); ['schoolFilter','nameFilter'].forEach(id=>$(id).oninput=showFilteredStudents); $('toggleStudentListBtn').onclick=toggleStudentList;  const refreshStudentsNow=async()=>{if(!confirm('生徒マスタから最新情報を取り込みますか？'))return; $('listCount').textContent='生徒情報を更新中…'; try{const r=await api.refreshStudents(); students=await api.getStudents(); localStorage.setItem('step_students_v314_roman', JSON.stringify(students)); selected.clear(); renderStudents(); alert('生徒情報を更新しました：'+(r.count||students.length)+'人');}catch(e){alert('更新エラー：'+e.message)}}; if($('refreshStudentsBtn')) $('refreshStudentsBtn').onclick=refreshStudentsNow; if($('refreshStudentsTopBtn')) $('refreshStudentsTopBtn').onclick=refreshStudentsNow; $('selectVisibleBtn').onclick=()=>{filtered().forEach(s=>selected.set(s.id,s));renderStudents()}; $('clearVisibleBtn').onclick=()=>{filtered().forEach(s=>selected.delete(s.id));renderStudents()}; $('invertVisibleBtn').onclick=()=>{filtered().forEach(s=>selected.has(s.id)?selected.delete(s.id):selected.set(s.id,s));renderStudents()}; $('clearAllSelectedBtn').onclick=()=>{selected.clear();renderStudents();updatePreview()}; if($('decideSelectionBtn')) $('decideSelectionBtn').onclick=decideSelection; $('clearGradeBtn').onclick=()=>{activeGrades.clear();studentListVisible=false;renderGradeButtons();renderStudents()}; $('sortAscBtn').onclick=()=>{sortMode='asc';renderStudents()}; $('sortDescBtn').onclick=()=>{sortMode='desc';renderStudents()}; $('toggleBodyBtn').onclick=()=>{if(!isFreeTemplate())$('bodyEditor').classList.toggle('hidden')}; $('saveBodyBtn').onclick=updatePreview; $('sendBtn').onclick=send; $('fileInput').onchange=e=>addFiles(e.target.files); renderFiles(); const dz=$('dropZone'); dz.ondragover=e=>{e.preventDefault();dz.classList.add('drag')}; dz.ondragleave=()=>dz.classList.remove('drag'); dz.ondrop=e=>{e.preventDefault();dz.classList.remove('drag');addFiles(e.dataTransfer.files)}; $('absenceTab').onclick=()=>{$('absencePanel').classList.remove('hidden');$('historyPanel').classList.add('hidden');$('absenceTab').classList.add('active');$('historyTab').classList.remove('active')}; $('historyTab').onclick=()=>{$('historyPanel').classList.remove('hidden');$('absencePanel').classList.add('hidden');$('historyTab').classList.add('active');$('absenceTab').classList.remove('active');resetHistoryFilters();loadHistory()}; $('reloadHistory').onclick=()=>{showNormalHistoryControls();loadHistory()}; const clearHistBtn=$('clearHistorySearchBtn'); if(clearHistBtn) clearHistBtn.onclick=()=>{resetHistoryFilters();loadHistory()}; if($('refreshHistoryBtn')) $('refreshHistoryBtn').onclick=()=>loadHistory(); if($('showArchiveBtn')) $('showArchiveBtn').onclick=()=>{historyMode='archive';$('showArchiveBtn').classList.add('hidden');$('showNormalHistoryBtn').classList.remove('hidden');loadHistory()}; if($('showNormalHistoryBtn')) $('showNormalHistoryBtn').onclick=()=>{showNormalHistoryControls();loadHistory()}; const refreshAbsenceBtn=$('refreshAbsenceCacheBtn'); if(refreshAbsenceBtn) refreshAbsenceBtn.onclick=()=>{
     if(absenceRefreshPromise)return;
     const status=$('absenceAutoStatus');
 
