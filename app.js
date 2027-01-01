@@ -284,14 +284,14 @@ function isOtemachiLine_(item){return String(item.other||'').includes('大手町
 function lineChatUrl_(item){return isOtemachiLine_(item)?'https://chat.line.biz/account/@304hnsyx':'https://chat.line.biz/U4ec286ef731d320a710bfa6cc796b713';}
 function lineMark_(item){return `<a class="lineMark" href="${lineChatUrl_(item)}" target="_blank" rel="noopener noreferrer" aria-label="${isOtemachiLine_(item)?'大手町校専用':'本体'}公式LINEを開く" title="公式LINEを開く">${isOtemachiLine_(item)?'大手町LINE':'LINE'}</a>`;}
 function lineOriginalAttrs_(item){return `data-line-original="1" data-line-channel="${isOtemachiLine_(item)?'otemachi':'main'}" data-line-row="${escapeHTML(String(item.row||''))}" data-line-name="${escapeHTML(item.name||'')}" data-line-received="${escapeHTML(item.receivedLabel||'')}"`;}
-function lineOriginalPanel_(){return '<div class="lineOriginalPanel" role="status" aria-live="polite"></div>';}
+function lineOriginalPanel_(){return '<div class="lineOriginalPanel"></div>';}
 function lineLoginMessage_(panel){
  panel.innerHTML='<p>スタッフログイン後、原文を確認できます。</p><a href="https://stepkobetsu-hub.github.io/seiseki-kanri/system_portal.html" target="_blank" rel="noopener noreferrer">スタッフログイン</a>　<button type="button" class="lineOriginalRetry">再確認</button>';
 }
 function unknownLine_(item){
  return isLineAbsence_(item)&&(/生徒名要確認/.test(String(item.name||''))||/校舎要確認/.test(String(item.school||'')));
 }
-function linePreview_(){return '<span class="linePreviewText" aria-live="polite">原文確認中…</span>';}
+function linePreview_(){return '<span class="lineSenderName">登録名確認中…</span><span class="linePreviewText" aria-live="polite">原文確認中…</span>';}
 const lineOriginalRequests_=new WeakMap();
 async function requestLineOriginal_(details,force=false){
  const previous=lineOriginalRequests_.get(details);
@@ -307,11 +307,15 @@ async function requestLineOriginal_(details,force=false){
  lineOriginalRequests_.set(details,{at:Date.now(),promise});
  try{return await promise;}catch(e){lineOriginalRequests_.delete(details);throw e;}
 }
+function updateLineSender_(details,result){
+ const span=details.querySelector('.lineSenderName');if(span){span.textContent=result.displayName?'LINE：'+result.displayName:'LINE登録名未確認';span.title=span.textContent;}
+}
 async function previewLineOriginal_(details){
  const span=details.querySelector('.linePreviewText');if(!span)return;
  try{
   const result=await requestLineOriginal_(details);
   if(!details.isConnected)return;
+  updateLineSender_(details,result);
   span.textContent=result.ok&&typeof result.text==='string'?result.text:result.code==='LOGIN_REQUIRED'?'スタッフログイン後に表示':result.code==='NOT_STORED'?'原文未保存（LINEで確認）':result.code==='NO_MATCH'?'一覧を更新してください':'原文はクリックして再確認';
  }catch(e){if(details.isConnected)span.textContent='原文はクリックして再確認';}
 }
@@ -323,6 +327,43 @@ function previewUnknownLines_(root){
  const worker=async()=>{while(queue.length){const d=queue.shift();if(d?.isConnected)await previewLineOriginal_(d);}};
  Promise.all(Array.from({length:Math.min(3,queue.length)},worker)).catch(()=>{});
 }
+function renderLineAssignment_(panel,details,result){
+ const form=document.createElement('form');form.className='lineAssignment';
+ const label=document.createElement('strong');label.textContent='生徒を指定して登録';
+ const search=document.createElement('input');search.type='search';search.placeholder='氏名・生徒番号で検索';search.setAttribute('aria-label','生徒を検索');
+ const select=document.createElement('select');select.setAttribute('aria-label','登録する生徒');select.required=true;
+ const button=document.createElement('button');button.type='submit';button.textContent='この生徒として登録';
+ const status=document.createElement('p');status.setAttribute('role','status');status.className='lineAssignStatus';
+ const suggestions=Array.isArray(result.suggestedStudentIds)?result.suggestedStudentIds.map(String):[];
+ const all=students.filter(s=>s.id&&s.name).slice().sort((a,b)=>String(a.name).localeCompare(String(b.name),'ja'));
+ function fill(){
+  const prior=select.value,q=normalizeStudentSearch_(search.value);
+  const options=all.filter(s=>!q||[s.name,s.id,s.kana,s.furigana,s.school].some(v=>normalizeStudentSearch_(v||'').includes(q)));
+  select.replaceChildren(new Option('生徒を選択',''));
+  for(const s of options)select.add(new Option([s.school,s.grade,s.name,'('+s.id+')'].filter(Boolean).join(' '),String(s.id)));
+  const choice=prior||(suggestions.length===1?suggestions[0]:'');
+  if(options.some(s=>String(s.id)===choice))select.value=choice;
+  button.disabled=!select.value;
+ }
+ search.addEventListener('input',fill);select.addEventListener('change',()=>{button.disabled=!select.value;});fill();
+ form.append(label,search,select,button,status);
+ if(!result.stableSender){const note=document.createElement('small');note.textContent='以前の連絡は今回の生徒を登録し、次回の連絡で紐づけを確定します。';form.append(note);}
+ form.addEventListener('submit',async e=>{
+  e.preventDefault();if(!select.value||button.disabled)return;
+  let token='';try{token=JSON.parse(localStorage.getItem('stepStaffAppAuth')||'null')?.systemPortalSessionToken||'';}catch(e){}
+  if(!token){status.textContent='スタッフログインが必要です。';return;}
+  button.disabled=true;search.disabled=true;select.disabled=true;status.textContent='登録中…';
+  try{
+   const response=await fetch('https://jbiolkvegexkqjcwtyye.supabase.co/functions/v1/step-line-attendance-v1?action=assignStudent&channel='+encodeURIComponent(details.dataset.lineChannel),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({systemPortalSessionToken:token,row:Number(details.dataset.lineRow),name:details.dataset.lineName,receivedLabel:details.dataset.lineReceived,studentId:select.value}),signal:AbortSignal.timeout(35000),cache:'no-store'});
+   const r=await response.json();if(!r.ok)throw Error('登録失敗');
+   const msg=r.studentName+'さんとして登録しました。'+(r.pending?'次回の連絡で紐づけを確定してください。':r.linkedCount>1?'複数生徒のため、本文で区別できないときは要確認になります。':r.stable?'次回から自動照合します。':'今回の連絡を更新しました。');
+   if(details.closest('#nonarrivalCheckModal'))$('nonarrivalCancelBtn')?.click();
+   try{await loadAbsences({refreshSource:true,skipLocal:true});}catch(e){}
+   const target=$('absenceAutoStatus');if(target)target.textContent=msg;status.textContent=msg;
+  }catch(e){status.textContent='登録できませんでした。更新して再試行してください。';search.disabled=false;select.disabled=false;button.disabled=false;}
+ });
+ panel.append(form);
+}
 async function showLineOriginal_(details,force=false){
  const panel=details?.querySelector('.lineOriginalPanel');if(!panel||!details.open)return;
  const ticket=String(Number(details.dataset.loadTicket||0)+1);details.dataset.loadTicket=ticket;
@@ -331,11 +372,15 @@ async function showLineOriginal_(details,force=false){
   const result=await requestLineOriginal_(details,force);
   if(!details.open||details.dataset.loadTicket!==ticket||!details.isConnected)return;
   if(result.code==='LOGIN_REQUIRED'){lineLoginMessage_(panel);return;}
-  if(result.ok&&typeof result.text==='string'){
-   const span=details.querySelector('.linePreviewText');if(span)span.textContent=result.text;
-   panel.replaceChildren();const label=document.createElement('strong');label.textContent='保護者からの原文';const original=document.createElement('p');original.className='lineOriginalText';original.textContent=result.text;panel.append(label,original);return;
+  updateLineSender_(details,result);
+  if((result.ok&&typeof result.text==='string')||result.code==='NOT_STORED'){
+   const span=details.querySelector('.linePreviewText');if(span&&result.ok)span.textContent=result.text;
+   panel.replaceChildren();
+   const sender=document.createElement('strong');sender.className='lineFullSender';sender.textContent='LINE登録名：'+(result.displayName||'未確認');panel.append(sender);
+   const original=document.createElement('p');original.className='lineOriginalText';original.textContent=result.ok?result.text:'原文保存開始前の連絡です。LINEマークから確認できます。';panel.append(original);
+   if(result.canAssign)renderLineAssignment_(panel,details,result);
+   return;
   }
-  if(result.code==='NOT_STORED'){panel.textContent='原文保存開始前の連絡です。LINEマークから元のチャットをご確認ください。';return;}
   if(result.code==='NO_MATCH'){panel.textContent='連絡の更新・取り消しがありました。一覧を更新してください。';return;}
   throw Error('original unavailable');
  }catch(e){if(details.open&&details.dataset.loadTicket===ticket&&details.isConnected){panel.innerHTML='原文を取得できませんでした。 <button type="button" class="lineOriginalRetry">再試行</button>';}}
@@ -408,7 +453,7 @@ async function showNonarrivalCheck_(recipients){
       if(previousFocus?.isConnected)previousFocus.focus();
       resolve(ok);
     };
-    const keydown=e=>{if(e.key==='Escape'){e.preventDefault();finish(false)}else if(e.key==='Enter'&&e.target!==cancel&&e.target!==next&&e.target?.tagName!=='A'){e.preventDefault()}};
+    const keydown=e=>{if(e.key==='Escape'){e.preventDefault();finish(false)}else if(e.key==='Enter'&&e.target!==cancel&&e.target!==next&&e.target?.tagName!=='A'&&!e.target?.closest?.('.lineAssignment')){e.preventDefault()}};
     cancel.onclick=()=>finish(false);next.onclick=()=>finish(true);
     document.addEventListener('keydown',keydown,true);document.body.style.overflow='hidden';modal.classList.remove('hidden');previewUnknownLines_(modal);
     requestAnimationFrame(()=>cancel.focus());

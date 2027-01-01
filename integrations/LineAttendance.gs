@@ -41,15 +41,34 @@ function stepLineRoster_(){
   const sh=SpreadsheetApp.openById('1CIJkTlYUcUkbb8jBdFc6L8D5ubTGsxwNxFv01ten-Zk').getSheetByName('☆マスタ');
   const v=sh.getDataRange().getValues(), sc=v[0].indexOf('校舎');
   if(sc<0)return [];
-  return v.slice(1).filter(r=>String(r[1])==='1'&&r[0]&&r[4]).map(r=>({name:String(r[4]),kana:String(r[5]||''),school:String(r[sc]||'').replace(/^神領$/,'神領校').replace(/^大手$/,'大手町校')}));
+  return v.slice(1).filter(r=>String(r[1])==='1'&&r[0]&&r[4]).map(r=>({id:String(r[0]),name:String(r[4]),kana:String(r[5]||''),school:String(r[sc]||'').replace(/^神領$/,'神領校').replace(/^大手$/,'大手町校')}));
  }catch(e){return [];}
 }
-function stepLineMatch_(text,display,roster,previousRows){
+function stepLineLinkProp_(channel,senderKey,display){
+ if(/^[0-9a-f]{64}$/.test(String(senderKey||'')))return 'STEP_LINE_BIND_'+channel+'_'+senderKey;
+ const name=stepLineNormalize_(display);if(!name)return '';
+ return 'STEP_LINE_PENDING_'+channel+'_'+stepLineHex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,name,Utilities.Charset.UTF_8));
+}
+function stepLineLinkedIds_(channel,senderKey,display){
+ const key=stepLineLinkProp_(channel,senderKey,display);if(!key)return [];
+ try{const a=JSON.parse(PropertiesService.getScriptProperties().getProperty(key)||'[]');return Array.isArray(a)?a.map(String):[];}catch(e){return [];}
+}
+function stepLineSaveLinked_(channel,senderKey,display,id){
+ const key=stepLineLinkProp_(channel,senderKey,display);if(!key)return [];
+ const ids=Array.from(new Set(stepLineLinkedIds_(channel,senderKey,display).concat(String(id))));
+ if(ids.length>20)throw Error('LINE mapping limit');
+ PropertiesService.getScriptProperties().setProperty(key,JSON.stringify(ids));return ids;
+}
+function stepLineMatch_(text,display,roster,previousRows,linkedIds,pendingIds){
  const t=stepLineNormalize_(text),p=stepLineNormalize_(display);
  const keys=s=>[stepLineNormalize_(s.name),stepLineNormalize_(s.kana)].filter(k=>k.length>=3);
  const inText=roster.filter(s=>keys(s).some(k=>t.includes(k)));
  if(inText.length===1)return inText[0];
  if(inText.length>1)return null;
+ const ids=Array.isArray(linkedIds)?linkedIds:[];
+ if(ids.length){const active=roster.filter(s=>ids.includes(String(s.id)));return active.length===1&&ids.length===1?active[0]:null;}
+ // 過去受信分は送信者IDがないため、表示名だけの仮登録から自動断定しない。
+ if(Array.isArray(pendingIds)&&pendingIds.length)return null;
  const profile=roster.filter(s=>keys(s).some(k=>p===k||[k+'母',k+'父',k+'ママ',k+'パパ',k+'保護者'].includes(p)));
  if(profile.length===1)return profile[0];
  if(profile.length>1)return null;
@@ -65,12 +84,35 @@ function stepLineLookupOriginalId_(p){
  if(n>sh.getLastRow())return {result:'ok',stepLineNotice:true,found:false};
  const v=sh.getRange(n,1,1,16).getValues()[0], marker=String(v[15]||''), hit=marker.match(/^LINE:(main|otemachi):(\d{5,40})$/);
  if(!hit||hit[1]!==p.channel||String(v[1]||'')!==String(p.name||'')||!(v[0] instanceof Date)||Utilities.formatDate(v[0],'Asia/Tokyo','yyyy/MM/dd H:mm:ss')+'着'!==String(p.receivedLabel||''))return {result:'ok',stepLineNotice:true,found:false};
- return {result:'ok',stepLineNotice:true,found:true,messageId:hit[2]};
+ const log=SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(STEP_LINE_NOTICE_LOG_);
+ const cell=log?log.getRange(1,1,Math.max(1,log.getLastRow()),1).createTextFinder(marker).matchEntireCell(true).findNext():null;
+ const logRow=cell?cell.getRow():0, record=logRow?log.getRange(logRow,1,1,9).getValues()[0]:[];
+ const displayName=String(record[3]||'');
+ return {result:'ok',stepLineNotice:true,found:true,messageId:hit[2],displayName:displayName,logRow:logRow,suggestedStudentIds:stepLineLinkedIds_(p.channel,'',displayName)};
+}
+function stepLineAssign_(p){
+ const lock=LockService.getScriptLock();if(!lock.tryLock(10000))return {result:'error',stepLineNotice:true};
+ try{
+  const lookup=stepLineLookupOriginalId_(p);
+  if(!lookup.found||lookup.messageId!==String(p.messageId||''))return {result:'ok',stepLineNotice:true,found:false};
+  const student=stepLineRoster_().find(s=>s.id===String(p.studentId||''));
+  if(!student)return {result:'ok',stepLineNotice:true,found:true,assigned:false,code:'STUDENT_NOT_ACTIVE'};
+  const stable=/^[0-9a-f]{64}$/.test(String(p.senderKey||''));
+  const display=lookup.displayName||'';
+  const ids=stepLineSaveLinked_(p.channel,stable?p.senderKey:'',display,student.id);
+  const ss=SpreadsheetApp.openById(SPREADSHEET_ID),sheet=ss.getSheetByName(SHEET_NAME);
+  sheet.getRange(Number(p.row),2,1,2).setValues([[stepLineSafeCell_(student.name),stepLineSafeCell_(student.school)]]);
+  if(lookup.logRow){const log=ss.getSheetByName(STEP_LINE_NOTICE_LOG_);log.getRange(lookup.logRow,5).setValue(stepLineSafeCell_(student.name));log.getRange(lookup.logRow,8).setValue(stable?'スタッフ指定・送信者ID登録':display?'スタッフ指定・表示名仮登録':'スタッフ指定・今回のみ');}
+  SpreadsheetApp.flush();
+  return {result:'ok',stepLineNotice:true,found:true,assigned:true,studentName:student.name,school:student.school,stable:stable,pending:!stable&&!!display,linkedCount:ids.length};
+ }finally{lock.releaseLock();}
+
 }
 function stepLineReceive_(p){
  if(!stepLineBridgeValid_(p.bridgeKey))return {result:'error',stepLineNotice:true};
  if(!['main','otemachi'].includes(p.channel))return {result:'error',stepLineNotice:true};
  if(p.lookupOriginal===true)return stepLineLookupOriginalId_(p);
+ if(p.assignStudent===true)return stepLineAssign_(p);
  if(!Array.isArray(p.events)||p.events.length>100)return {result:'error',stepLineNotice:true};
  const lock=LockService.getScriptLock();if(!lock.tryLock(10000))return {result:'error',stepLineNotice:true};
  try{
@@ -99,7 +141,9 @@ function stepLineReceive_(p){
    if(!Number.isFinite(Number(e.timestamp))||Number(e.timestamp)<Date.now()-7*86400000||Number(e.timestamp)>Date.now()+300000)continue;
    const kind=stepLineKind_(e.text);
    if(!kind)continue;
-   const display=p.channel==='otemachi'?String(e.displayName||'').slice(0,100):stepLineProfile_(e.userId,p.channel), student=stepLineMatch_(e.text,display,roster,prev);
+   const display=p.channel==='otemachi'?String(e.displayName||'').slice(0,100):stepLineProfile_(e.userId,p.channel);
+   const senderKey=/^[0-9a-f]{64}$/.test(String(e.senderKey||''))?e.senderKey:'', linkedIds=senderKey?stepLineLinkedIds_(p.channel,senderKey,''):[], pendingIds=stepLineLinkedIds_(p.channel,'',display);
+   const student=stepLineMatch_(e.text,display,roster,prev,linkedIds,pendingIds);
    const day=stepLineDay_(Number(e.timestamp),e.text), received=new Date(Number(e.timestamp));
    const name=student?student.name:'公式LINE（生徒名要確認）';
    const school=student?student.school:(p.channel==='otemachi'?'大手町校':'校舎要確認');
@@ -107,7 +151,7 @@ function stepLineReceive_(p){
     const row=[received,stepLineSafeCell_(name),stepLineSafeCell_(school),day,'','公式LINEチャットの受信内容を確認してください',kind+'（公式LINE・要確認）',channelLabel+'：LINEの原文を確認してから判断してください。','','','','','','','',id];
     sheet.appendRow(row);markers.set(id,sheet.getLastRow());
    }
-   log.appendRow([id,received,channelLabel,stepLineSafeCell_(display),stepLineSafeCell_(student?student.name:''),day,kind,student?'氏名候補一致・要確認':'生徒名要確認','転記済']);
+   log.appendRow([id,received,channelLabel,stepLineSafeCell_(display),stepLineSafeCell_(student?student.name:''),day,kind,student?(linkedIds.includes(student.id)?'登録済み送信者・要確認':'氏名候補一致・要確認'):(pendingIds.length?'仮登録候補あり・生徒名要確認':'生徒名要確認'),'転記済']);
    known.set(id,{row:log.getLastRow(),state:'転記済'});count++;
   }
   SpreadsheetApp.flush();

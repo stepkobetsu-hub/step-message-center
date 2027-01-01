@@ -11,24 +11,44 @@ async function staffVerified(token:string){
  const r=await fetch(STAFF,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'verifySystemPortal',systemPortalSessionToken:token}),signal:AbortSignal.timeout(12000)});
  if(!r.ok)return false;const d=await r.json();return d?.success===true&&['2','3','4'].includes(String(d.permissionLevel))&&!!d.code;
 }
+async function lookupSource(channel:string,input:any){
+ if(!Number.isInteger(input.row)||input.row<2||input.row>200000||typeof input.name!=='string'||input.name.length>300||typeof input.receivedLabel!=='string'||input.receivedLabel.length>60)return {error:'INVALID',status:400};
+ const c=await config(channel);if(!c)return {error:'UNAVAILABLE',status:503};
+ const r=await fetch(GAS,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({stepLineNoticeV1:true,bridgeKey:c.bridge_key,channel,lookupOriginal:true,row:input.row,name:input.name,receivedLabel:input.receivedLabel}),signal:AbortSignal.timeout(20000)});
+ const id=await r.json();if(!r.ok||id.result!=='ok'||id.stepLineNotice!==true)return {error:'UNAVAILABLE',status:502};
+ if(!id.found||!/^\d{5,40}$/.test(String(id.messageId)))return {error:'NO_MATCH',status:404};
+ const data=await fetch(SUPA+'/rest/v1/step_line_attendance_originals?channel=eq.'+channel+'&message_id=eq.'+id.messageId+'&select=original_text,retracted,sender_key',{headers});
+ if(!data.ok)return {error:'UNAVAILABLE',status:502};
+ const v=(await data.json())[0];
+ if(v?.retracted)return {error:'NO_MATCH',status:404};
+ return {c,id,v};
+}
 async function readOriginal(channel:string,input:any){
  if(!await staffVerified(String(input.systemPortalSessionToken||'')))return staffJson({ok:false,code:'LOGIN_REQUIRED'},401);
- if(!Number.isInteger(input.row)||input.row<2||input.row>200000||typeof input.name!=='string'||input.name.length>300||typeof input.receivedLabel!=='string'||input.receivedLabel.length>60)return staffJson({ok:false,code:'INVALID'},400);
- const c=await config(channel);if(!c)return staffJson({ok:false,code:'UNAVAILABLE'},503);
- const r=await fetch(GAS,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({stepLineNoticeV1:true,bridgeKey:c.bridge_key,channel,lookupOriginal:true,row:input.row,name:input.name,receivedLabel:input.receivedLabel}),signal:AbortSignal.timeout(20000)});
- const id=await r.json();if(!r.ok||id.result!=='ok'||id.stepLineNotice!==true)return staffJson({ok:false,code:'UNAVAILABLE'},502);
- if(!id.found||!/^\d{5,40}$/.test(String(id.messageId)))return staffJson({ok:false,code:'NO_MATCH'},404);
- const data=await fetch(SUPA+'/rest/v1/step_line_attendance_originals?channel=eq.'+channel+'&message_id=eq.'+id.messageId+'&select=original_text,retracted',{headers});
- if(!data.ok)return staffJson({ok:false,code:'UNAVAILABLE'},502);
- const v=(await data.json())[0];
- if(!v||v.retracted||typeof v.original_text!=='string')return staffJson({ok:false,code:'NOT_STORED'},404);
- return staffJson({ok:true,text:v.original_text});
+ const l=await lookupSource(channel,input);if(l.error)return staffJson({ok:false,code:l.error},l.status);
+ const meta={displayName:String(l.id.displayName||''),suggestedStudentIds:Array.isArray(l.id.suggestedStudentIds)?l.id.suggestedStudentIds:[],stableSender:!!l.v?.sender_key,canAssign:true};
+ if(!l.v||typeof l.v.original_text!=='string')return staffJson({ok:false,code:'NOT_STORED',...meta},404);
+ return staffJson({ok:true,text:l.v.original_text,...meta});
+}
+async function assignStudent(channel:string,input:any){
+ if(!await staffVerified(String(input.systemPortalSessionToken||'')))return staffJson({ok:false,code:'LOGIN_REQUIRED'},401);
+ const studentId=String(input.studentId||'').trim();if(!/^\d{1,12}$/.test(studentId))return staffJson({ok:false,code:'INVALID'},400);
+ const l=await lookupSource(channel,input);if(l.error)return staffJson({ok:false,code:l.error},l.status);
+ const r=await fetch(GAS,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({stepLineNoticeV1:true,bridgeKey:l.c.bridge_key,channel,assignStudent:true,row:input.row,name:input.name,receivedLabel:input.receivedLabel,messageId:l.id.messageId,senderKey:l.v?.sender_key||'',studentId}),signal:AbortSignal.timeout(25000)});
+ const a=await r.json();if(!r.ok||a.result!=='ok'||a.stepLineNotice!==true)return staffJson({ok:false,code:'UNAVAILABLE'},502);
+ if(!a.found||!a.assigned)return staffJson({ok:false,code:a.code||'NO_MATCH'},409);
+ return staffJson({ok:true,studentName:a.studentName,school:a.school,stable:a.stable,pending:a.pending,linkedCount:a.linkedCount});
+}
+async function senderKey(channel:string,uid:string){
+ if(!/^U[0-9a-f]{32}$/i.test(uid||''))return '';
+ const hash=await crypto.subtle.digest('SHA-256',enc.encode(channel+':'+uid));
+ return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
 }
 async function saveOriginal(channel:string,e:any){
  const id=String(e.messageId||'');if(!/^\d{5,40}$/.test(id))return true;
  const timestamp=Number(e.timestamp),unsend=e.type==='unsend';
  if(!unsend&&(!Number.isFinite(timestamp)||timestamp<Date.now()-7*86400000||timestamp>Date.now()+300000))return true;
- const row={channel,message_id:id,received_at:new Date(Number.isFinite(timestamp)?timestamp:Date.now()).toISOString(),original_text:unsend?null:String(e.originalText||''),retracted:unsend};
+ const row={channel,message_id:id,received_at:new Date(Number.isFinite(timestamp)?timestamp:Date.now()).toISOString(),original_text:unsend?null:String(e.originalText||''),retracted:unsend,sender_key:unsend?null:(e.senderKey||null)};
  const r=await fetch(SUPA+'/rest/v1/step_line_attendance_originals?on_conflict=channel,message_id',{method:'POST',headers:{...headers,Prefer:unsend?'resolution=merge-duplicates,return=minimal':'resolution=ignore-duplicates,return=minimal'},body:JSON.stringify(row)});
  return r.ok;
 }
@@ -49,12 +69,12 @@ function candidate(text:string){
 Deno.serve(async(req)=>{
  try{
   const u=new URL(req.url);
-  if(u.searchParams.get('action')==='original'){
+  if(['original','assignStudent'].includes(u.searchParams.get('action')||'')){
    if(req.headers.get('origin')!==ORIGIN)return staffJson({ok:false},403);
    if(req.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
    if(req.method!=='POST')return staffJson({ok:false},405);
    const channel=u.searchParams.get('channel')||'main';if(!['main','otemachi'].includes(channel))return staffJson({ok:false},400);
-   try{const raw=await req.text();if(raw.length>5000)return staffJson({ok:false},413);return await readOriginal(channel,JSON.parse(raw));}catch{return staffJson({ok:false,code:'UNAVAILABLE'},503);}
+   try{const raw=await req.text();if(raw.length>5000)return staffJson({ok:false},413);const input=JSON.parse(raw);return u.searchParams.get('action')==='assignStudent'?await assignStudent(channel,input):await readOriginal(channel,input);}catch{return staffJson({ok:false,code:'UNAVAILABLE'},503);}
   }
   if(req.method==='GET')return json({ok:true,service:'step-line-attendance-v1'});
   if(req.method!=='POST')return json({ok:false},405);
@@ -71,7 +91,7 @@ Deno.serve(async(req)=>{
   for(const e of data.events){
    if(e.source?.type!=='user')continue;
    if(e.type==='message'&&e.message?.type==='text'&&typeof e.message.text==='string'&&candidate(e.message.text)){
-    events.push({type:'message',eventId:e.webhookEventId,messageId:e.message.id,userId:e.source.userId,timestamp:e.timestamp,text:e.message.text.slice(0,2000),originalText:e.message.text,displayName:channel==='otemachi'?await profile(e.source.userId,c.profile_token):undefined});
+    events.push({type:'message',eventId:e.webhookEventId,messageId:e.message.id,userId:e.source.userId,timestamp:e.timestamp,text:e.message.text.slice(0,2000),originalText:e.message.text,senderKey:await senderKey(channel,e.source.userId),displayName:channel==='otemachi'?await profile(e.source.userId,c.profile_token):undefined});
    }else if(e.type==='unsend'&&e.unsend?.messageId){
     events.push({type:'unsend',eventId:e.webhookEventId,messageId:e.unsend.messageId,userId:e.source.userId,timestamp:e.timestamp});
    }
