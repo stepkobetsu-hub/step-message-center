@@ -279,18 +279,31 @@ function absenceNameMatches_(student,item){
   const names=[student.name,student.kana,student.furigana].map(normalizeStudentSearch_).filter(Boolean);
   return names.some(n=>n===name||(Math.min(n.length,name.length)>=2&&(n.includes(name)||name.includes(n))));
 }
+function isLineAbsence_(item){return /公式LINE/.test(String(item.kind||''));}
+function isOtemachiLine_(item){return String(item.other||'').includes('大手町校公式LINE：');}
+function lineChatUrl_(item){return isOtemachiLine_(item)?'https://chat.line.biz/account/@304hnsyx':'https://chat.line.biz/U4ec286ef731d320a710bfa6cc796b713';}
+function absenceKindShort_(item){return String(item.kind||'連絡あり').replace(/（公式LINE[^）]*）/g,'').trim()||'連絡あり';}
 function findTodayAbsenceWarnings_(items,recipients,now=new Date()){
   const day=japanDateKey_(now);
   return items.filter(item=>{
     const m=String(item.dateLabel||'').match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})/);
     return m ? m[1]===day.year&&m[2].padStart(2,'0')===day.month&&m[3].padStart(2,'0')===day.day : item.isToday===true;
-  }).flatMap(item=>recipients.filter(student=>absenceNameMatches_(student,item)||(/公式LINE/.test(String(item.kind||''))&&/生徒名要確認/.test(String(item.name||'')))).map(student=>({student,item})));
+  }).flatMap(item=>{
+    const unknown=isLineAbsence_(item)&&/生徒名要確認/.test(String(item.name||''));
+    if(unknown){
+      const campus=String(item.school||'').match(/神領|大手町/)?.[0];
+      const possible=recipients.some(s=>!campus||!String(s.school||'').match(/神領|大手町/)||String(s.school).includes(campus));
+      return possible?[{student:null,item}]:[];
+    }
+    return recipients.filter(student=>absenceNameMatches_(student,item)).map(student=>({student,item}));
+  });
 }
 async function checkNonarrivalContacts_(recipients){
   try{
-    // キャッシュ表示だけでは送信可としない。元シートの読み直しを要求する。
-    const snapshot=await api.refreshAbsences();
+    const snapshot=await requestAbsenceData_(true);
     if(!snapshot||snapshot.ok!==true||snapshot.skipped||!Array.isArray(snapshot.items))throw new Error('元データの最新確認ができませんでした');
+    renderAbsences(snapshot,{confirmed:true});
+    rememberAbsenceSnapshot_(normalizeAbsenceSnapshot_(snapshot));
     return {formChecked:true,matches:findTodayAbsenceWarnings_(snapshot.items,recipients)};
   }catch(e){
     return {formChecked:false,matches:[]};
@@ -300,7 +313,7 @@ async function showNonarrivalCheck_(recipients){
   $('status').textContent='当日の欠席・遅刻・早退連絡を確認中です…';
   const result=await checkNonarrivalContacts_(recipients);
   $('status').textContent='';
-  // LINE取込候補と未接続アカウントは、確認済みとは表示しない。
+  if(result.formChecked&&!result.matches.length)return true;
   return new Promise(resolve=>{
     let modal=$('nonarrivalCheckModal');
     if(!modal){
@@ -309,18 +322,10 @@ async function showNonarrivalCheck_(recipients){
     }
     const matches=result.matches;
     modal.innerHTML=`<section class="confirmDialog nonarrivalCheckDialog" role="dialog" aria-modal="true" aria-labelledby="nonarrivalCheckTitle">
-      <h2 id="nonarrivalCheckTitle">欠席・遅刻・早退連絡の確認</h2>
-      <p class="confirmWarning">${matches.length?'このような連絡があります。確認のうえ送信してください。':'未到着連絡を送る前に、当日の連絡を確認してください。'}</p>
+      <h2 id="nonarrivalCheckTitle">当日の連絡にご注意ください</h2>
+      <p class="confirmWarning">${result.formChecked?'欠席・遅刻・早退の連絡があります。確認のうえ送信してください。':'当日の連絡を取得できませんでした。確認のうえ送信してください。'}</p>
       <div class="nonarrivalCheckContent">
-        <p><b>送信対象：</b>${recipients.map(s=>escapeHTML(s.name)+'さん').join('、')}</p>
-        <section class="nonarrivalSource"><h3>欠席・遅刻・早退フォーム</h3>
-          ${result.formChecked?(matches.length?`<p><b>当日の該当連絡：${matches.length}件（授業時間帯を問わず照合）</b></p><ul class="nonarrivalMatches">${matches.map(({student,item})=>`<li><b>${escapeHTML(student.name)}さん</b>　${escapeHTML(item.kind||'連絡あり')}<div>連絡名：${escapeHTML(item.name)}　${escapeHTML(item.school)}</div><div>${escapeHTML(item.dateLabel)}　${escapeHTML(item.receivedLabel)}</div><div>${escapeHTML(item.reason)}　${escapeHTML(item.other)}</div></li>`).join('')}</ul>`:'<p>当日の該当連絡は見つかりませんでした。</p>'):'<p class="nonarrivalAlert">元データを最新確認できませんでした。回答シートを直接確認してください。</p>'}
-          <a href="https://docs.google.com/spreadsheets/d/1c2He5p_FMXGq0Gor74wIrJKtdBvTdjmO992ZkNSVuLQ/edit?gid=977809345#gid=977809345" target="_blank" rel="noopener noreferrer">欠席・遅刻・早退の回答シートを開く</a>
-        </section>
-        <section class="nonarrivalSource"><h3>保護者用公式LINE（神領校・大手町校）</h3>
-          <p class="nonarrivalAlert">本体・大手町校専用公式LINEの受信候補も上に表示します。取り込み開始前のメッセージや生徒名要確認の連絡は、公式LINEチャットで直接確認してください。</p>
-          <a href="https://chat.line.biz/U4ec286ef731d320a710bfa6cc796b713" target="_blank" rel="noopener noreferrer">本体公式LINEチャット</a>　<a href="https://chat.line.biz/account/@304hnsyx" target="_blank" rel="noopener noreferrer">大手町校専用LINEチャット</a>　<a href="https://manager.line.biz/" target="_blank" rel="noopener noreferrer">公式LINEアカウント一覧</a>　<a href="https://docs.google.com/spreadsheets/d/1c2He5p_FMXGq0Gor74wIrJKtdBvTdjmO992ZkNSVuLQ/edit?gid=1633372934" target="_blank" rel="noopener noreferrer">LINE候補の照合記録</a>
-        </section>
+        ${matches.length?`<ul class="nonarrivalMatches">${matches.map(({student,item})=>`<li><b>${escapeHTML(student?student.name+'さん':'生徒名未確認（'+(item.school||'校舎不明')+'）')}</b><span class="nonarrivalKind">${escapeHTML(absenceKindShort_(item))}</span><span class="nonarrivalMeta">${isLineAbsence_(item)?`<a href="${lineChatUrl_(item)}" target="_blank" rel="noopener noreferrer">${isOtemachiLine_(item)?'大手町LINE':'公式LINE'}</a>`:'欠席連絡フォーム'}${item.receivedLabel?'　'+escapeHTML(item.receivedLabel):''}</span></li>`).join('')}</ul>`:''}
       </div>
       <div class="confirmActions">
         <button id="nonarrivalCancelBtn" type="button" class="confirmCancelBtn">送信キャンセルをして確認する</button>
@@ -738,7 +743,12 @@ function renderAbsences(snapshot,options={}){
   const normalized=normalizeAbsenceSnapshot_(snapshot);
   const nearestDateFirst=sortAbsencesForDisplay_(normalized.items);
   const emptyText=options.confirmed?'本日以降の欠席遅刻連絡はありません。':'最新データを確認しています…';
-  $('absenceList').innerHTML=nearestDateFirst.map(a=>{const line=/公式LINE/.test(String(a.kind||''));const ote=String(a.other||'').includes('大手町校公式LINE：');return `<div class="absenceItem ${a.isToday?'today':''}${line?' lineAbsenceItem':''}"><b>${escapeHTML(a.dateLabel)}</b>${a.receivedLabel?` <span class="receivedTime">${escapeHTML(a.receivedLabel)}</span>`:''}${line?`<span class="lineAbsenceBadge">${ote?'大手町校公式LINE':'公式LINE'}・要確認</span>`:''}<div>${escapeHTML(a.school)}　${escapeHTML(a.name)}</div><div>${escapeHTML(a.kind)}　${escapeHTML(a.reason||'')}</div><div class="muted">${escapeHTML(a.other||'')}</div>${line?`<a href="${ote?'https://chat.line.biz/account/@304hnsyx':'https://chat.line.biz/U4ec286ef731d320a710bfa6cc796b713'}" target="_blank" rel="noopener noreferrer">LINEチャットを確認</a>`:''}</div>`}).join('')||`<div class="muted">${emptyText}</div>`;
+  $('absenceList').innerHTML=nearestDateFirst.map(a=>{
+    const line=isLineAbsence_(a), ote=isOtemachiLine_(a);
+    const date=`<b>${escapeHTML(a.dateLabel)}</b>${a.receivedLabel?` <span class="receivedTime">${escapeHTML(a.receivedLabel)}</span>`:''}`;
+    if(line)return `<details class="absenceItem lineAbsenceItem ${a.isToday?'today':''}"><summary aria-label="${escapeHTML(a.name+' '+absenceKindShort_(a)+' LINE連絡の詳細')}"><span class="lineAbsenceTop">${date}<span class="lineAbsenceBadge">${ote?'大手町LINE':'LINE'}</span></span><span class="lineAbsenceBottom"><span class="lineAbsencePerson">${escapeHTML(a.school)}　<b>${escapeHTML(a.name)}</b></span><span class="lineAbsenceKind">${escapeHTML(absenceKindShort_(a))}</span><span class="lineAbsenceExpand" aria-hidden="true">▾</span></span></summary><div class="lineAbsenceDetails"><div>${escapeHTML(a.kind)}　${escapeHTML(a.reason||'')}</div><div class="muted">${escapeHTML(a.other||'')}</div><a href="${lineChatUrl_(a)}" target="_blank" rel="noopener noreferrer">LINEチャットを確認</a></div></details>`;
+    return `<div class="absenceItem ${a.isToday?'today':''}">${date}<div>${escapeHTML(a.school)}　${escapeHTML(a.name)}</div><div>${escapeHTML(a.kind)}　${escapeHTML(a.reason||'')}</div><div class="muted">${escapeHTML(a.other||'')}</div></div>`;
+  }).join('')||`<div class="muted">${emptyText}</div>`;
   const status=$('absenceAutoStatus');
   if(status){
     const updated=absenceUpdatedLabel_(normalized);

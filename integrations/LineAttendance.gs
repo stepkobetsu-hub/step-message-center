@@ -3,7 +3,8 @@
 const STEP_LINE_NOTICE_LOG_='LINE欠席取込';
 const STEP_LINE_MARKER_='LINE取込ID';
 function stepLineHex_(bytes){return bytes.map(function(b){return ('0'+((b+256)%256).toString(16)).slice(-2)}).join('');}
-function stepLineBridgeKey_(){return stepLineHex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,'step-line-attendance-bridge-v1:'+LINE_TOKEN,Utilities.Charset.UTF_8));}
+function stepLineBridgeKey_(){return PropertiesService.getScriptProperties().getProperty('STEP_LINE_BRIDGE_KEY')||'';}
+function stepLineBridgeValid_(provided){const p=PropertiesService.getScriptProperties(), current=stepLineBridgeKey_(), legacy=p.getProperty('STEP_LINE_BRIDGE_LEGACY')||'';return !!((current&&stepLineEqual_(provided,current))||(legacy&&stepLineEqual_(provided,legacy)));}
 function stepLineEqual_(a,b){if(typeof a!=='string'||a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);return d===0;}
 function stepLineNormalize_(s){return String(s||'').normalize('NFKC').replace(/髙/g,'高').replace(/﨑/g,'崎').replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60)).replace(/[\s　]/g,'');}
 function stepLineKind_(text){
@@ -57,7 +58,7 @@ function stepLineMatch_(text,display,roster,previousRows){
  return null;
 }
 function stepLineReceive_(p){
- if(!stepLineEqual_(p.bridgeKey,stepLineBridgeKey_()))return {result:'error',stepLineNotice:true};
+ if(!stepLineBridgeValid_(p.bridgeKey))return {result:'error',stepLineNotice:true};
  if(!['main','otemachi'].includes(p.channel)||!Array.isArray(p.events)||p.events.length>100)return {result:'error',stepLineNotice:true};
  const lock=LockService.getScriptLock();if(!lock.tryLock(10000))return {result:'error',stepLineNotice:true};
  try{

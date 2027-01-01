@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import fs from 'node:fs';
 const source=fs.readFileSync(new URL('../app.js',import.meta.url),'utf8');
 function setup(snapshot){
- const context={window:{},console,Date,Intl,setInterval(){},setTimeout,clearTimeout,document:{addEventListener(){}},api:{refreshAbsences:async()=>snapshot}};
+ const elements=new Map();const context={window:{},console,Date,Intl,setInterval(){},setTimeout,clearTimeout,localStorage:{setItem(){}},document:{addEventListener(){},getElementById(id){if(!elements.has(id))elements.set(id,{textContent:'',innerHTML:''});return elements.get(id);}},api:{refreshAbsences:async()=>snapshot}};
  vm.createContext(context);vm.runInContext(source,context);return context;
 }
 test('未到着のみ対象、件名変更でも mada は対象',()=>{
@@ -23,10 +23,13 @@ test('失敗・ロック競合・古い応答を確認済みにしない',async(
  assert.equal((await setup({ok:true,items:[]}).checkNonarrivalContacts_([])).formChecked,true);
  const c=setup();c.api.refreshAbsences=async()=>{throw Error('offline')};assert.equal((await c.checkNonarrivalContacts_([])).formChecked,false);
 });
-test('警告は最終確認より前、確認とキャンセルを分離し、LINE未接続を明示',()=>{
+test('警告は最終確認より前、確認とキャンセルを分離し、正常時は表示しない',()=>{
  assert.match(source,/if\(!\(await showNonarrivalCheck_\(recipients\)\)\)return;[\s\S]*if\(!\(await showConfirm\(delivery,payload,recipients\)\)\)return/);
  assert.match(source,/送信キャンセルをして確認する/);
  assert.match(source,/確認できているので、送信画面にすすむ/);
- assert.match(source,/受信履歴の自動取得は未接続/);
+ assert.match(source,/if\(result\.formChecked&&!result\.matches\.length\)return true/);
  assert.match(source,/cancel\.onclick=\(\)=>finish\(false\);next\.onclick=\(\)=>finish\(true\)/);
 });
+
+test('連絡がないときに事前画面を生成しない',async()=>{assert.equal(await setup({ok:true,items:[]}).showNonarrivalCheck_([{name:'架空太郎'}]),true)});
+test('LINE氏名不明の候補は同一校舎または不明校舎だけを警告',()=>{const c=setup(),now=new Date('2027-01-01T16:00:00Z');const item={name:'公式LINE（生徒名要確認）',kind:'欠席（公式LINE・要確認）',school:'大手町校',dateLabel:'2027/01/02'};assert.equal(c.findTodayAbsenceWarnings_([item],[{name:'別人',school:'神領校'}],now).length,0);assert.equal(c.findTodayAbsenceWarnings_([item],[{name:'別人',school:'大手町校'}],now).length,1);});
