@@ -82,7 +82,7 @@ function stepLineLookupOriginalId_(p){
  const n=Number(p.row);if(!Number.isInteger(n)||n<2||n>200000)return {result:'error',stepLineNotice:true};
  const sh=SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(SHEET_NAME);
  if(n>sh.getLastRow())return {result:'ok',stepLineNotice:true,found:false};
- const v=sh.getRange(n,1,1,16).getValues()[0], marker=String(v[15]||''), hit=marker.match(/^LINE:(main|otemachi):(\d{5,40})$/);
+ const v=sh.getRange(n,1,1,16).getValues()[0], marker=String(v[15]||''), hit=marker.match(/^LINE:(main|otemachi):(\d{5,40})(?::\d{4}-\d{2}-\d{2})?$/);
  if(!hit||hit[1]!==p.channel||String(v[1]||'')!==String(p.name||'')||!(v[0] instanceof Date)||Utilities.formatDate(v[0],'Asia/Tokyo','yyyy/MM/dd H:mm:ss')+'着'!==String(p.receivedLabel||''))return {result:'ok',stepLineNotice:true,found:false};
  const log=SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(STEP_LINE_NOTICE_LOG_);
  const cell=log?log.getRange(1,1,Math.max(1,log.getLastRow()),1).createTextFinder(marker).matchEntireCell(true).findNext():null;
@@ -108,6 +108,26 @@ function stepLineAssign_(p){
  }finally{lock.releaseLock();}
 
 }
+// 1メッセージの対象日を、日付単位で保持する。通常の1日分は従来と同じID。
+function stepLineDateKey_(v){return v instanceof Date&&!isNaN(v.getTime())?Utilities.formatDate(v,'Asia/Tokyo','yyyy-MM-dd'):'';}
+function stepLineNoticeDates_(e){
+ const allowed=['欠席','遅刻','早退','授業変更','出席・訂正','要確認'];
+ const data=Array.isArray(e.aiNotices)&&e.aiNotices.length?e.aiNotices:[{kind:e.aiKind,date:e.aiDate}];
+ const result=new Map();
+ for(const n of data){
+  if(!n||!allowed.includes(n.kind))continue;
+  const key=String(n.date||''), d=/^\d{4}-\d{2}-\d{2}$/.test(key)?new Date(key+'T12:00:00+09:00'):null;
+  if(!d||isNaN(d.getTime())||stepLineDateKey_(d)!==key)continue;
+  const prior=result.get(key);
+  result.set(key,{date:key,day:d,kind:prior&&prior.kind!==n.kind?'要確認':n.kind,ai:true});
+ }
+ if(result.size)return Array.from(result.values()).sort((a,b)=>a.date.localeCompare(b.date));
+ const kind=allowed.includes(e.aiKind)?e.aiKind:stepLineKind_(e.text);
+ if(!kind)return [];
+ const day=stepLineDay_(Number(e.timestamp),e.text);
+ return [{date:stepLineDateKey_(day),day:day,kind:kind,ai:allowed.includes(e.aiKind)}];
+}
+function stepLineIsMessageMarker_(marker,base){return marker===base||(marker.startsWith(base+':')&&/^\d{4}-\d{2}-\d{2}$/.test(marker.slice(base.length+1)));}
 function stepLineReceive_(p){
  if(!stepLineBridgeValid_(p.bridgeKey))return {result:'error',stepLineNotice:true};
  if(!['main','otemachi'].includes(p.channel))return {result:'error',stepLineNotice:true};
@@ -124,39 +144,43 @@ function stepLineReceive_(p){
   if(marker.getValue()!==STEP_LINE_MARKER_)throw Error('LINE marker column conflict');
   const prev=sheet.getDataRange().getValues(),roster=stepLineRoster_();
   const logRows=log.getDataRange().getValues();
-  const known=new Map(logRows.slice(1).map((r,i)=>[String(r[0]),{row:i+2,state:r[8]}]));
-  const markers=new Map(prev.slice(1).map((r,i)=>[String(r[15]||''),i+2]).filter(r=>r[0]));
+  const known=new Map(logRows.slice(1).map((r,i)=>[String(r[0]),{row:i+2,state:r[8],date:stepLineDateKey_(r[5])}]));
+  const markers=new Map(prev.slice(1).map((r,i)=>[String(r[15]||''),{row:i+2,date:stepLineDateKey_(r[3])}]).filter(r=>r[0]));
   const channelLabel=p.channel==='main'?'本体公式LINE':'大手町校公式LINE';
   let count=0;
   for(const e of p.events){
    if(!e||!['message','unsend'].includes(e.type)||!/^\d{5,40}$/.test(String(e.messageId||'')))continue;
-   const id='LINE:'+p.channel+':'+e.messageId, old=known.get(id);
+   const base='LINE:'+p.channel+':'+e.messageId, old=known.get(base);
    if(e.type==='unsend'){
-    if(markers.has(id)){sheet.getRange(markers.get(id),1,1,16).clearContent();markers.delete(id);}
-    if(old){log.getRange(old.row,2,1,8).clearContent();log.getRange(old.row,9).setValue('送信取消');}
-    else {log.appendRow([id,'','','','','','','','送信取消']);known.set(id,{row:log.getLastRow(),state:'送信取消'});}
+    // 1通の取消しでは日付別の全行を取り消し、再配信による復活も防止する。
+    for(const [id,info] of Array.from(markers.entries()))if(stepLineIsMessageMarker_(id,base)){sheet.getRange(info.row,1,1,16).clearContent();markers.delete(id);}
+    for(const [id,info] of Array.from(known.entries()))if(stepLineIsMessageMarker_(id,base)){log.getRange(info.row,2,1,8).clearContent();log.getRange(info.row,9).setValue('送信取消');known.set(id,{row:info.row,state:'送信取消',date:''});}
+    if(!old){log.appendRow([base,'','','','','','','','送信取消']);known.set(base,{row:log.getLastRow(),state:'送信取消',date:''});}
     continue;
    }
-   if(old)continue;
+   if(old&&old.state==='送信取消')continue;
    if(!Number.isFinite(Number(e.timestamp))||Number(e.timestamp)<Date.now()-7*86400000||Number(e.timestamp)>Date.now()+300000)continue;
-   const aiKinds=['欠席','遅刻','早退','授業変更','出席・訂正','要確認'];
-   const aiKind=aiKinds.includes(e.aiKind)?e.aiKind:'';
-   const kind=aiKind||stepLineKind_(e.text);
-   if(!kind)continue;
+   const notices=stepLineNoticeDates_(e);
+   if(!notices.length)continue;
+   // 旧版で既に転記済みの場合も同じ日付は重複させず、追加日付のみ転記。
+   let baseDate=markers.get(base)?.date||old?.date||'';
+   if(!markers.has(base)&&!old)baseDate=notices[0].date;
+   const pending=notices.map(n=>({notice:n,id:n.date===baseDate?base:base+':'+n.date})).filter(x=>!known.has(x.id));
+   if(!pending.length)continue;
    const display=p.channel==='otemachi'?String(e.displayName||'').slice(0,100):stepLineProfile_(e.userId,p.channel);
    const senderKey=/^[0-9a-f]{64}$/.test(String(e.senderKey||''))?e.senderKey:'', linkedIds=senderKey?stepLineLinkedIds_(p.channel,senderKey,''):[], pendingIds=stepLineLinkedIds_(p.channel,'',display);
    const student=stepLineMatch_(e.text,display,roster,prev,linkedIds,pendingIds);
-   const aiDate=String(e.aiDate||'');
-   const parsed=/^\d{4}-\d{2}-\d{2}$/.test(aiDate)?new Date(aiDate+'T12:00:00+09:00'):null;
-   const day=aiKind&&parsed&&!isNaN(parsed.getTime())?parsed:stepLineDay_(Number(e.timestamp),e.text), received=new Date(Number(e.timestamp));
+   const received=new Date(Number(e.timestamp));
    const name=student?student.name:'公式LINE（生徒名要確認）';
    const school=student?student.school:(p.channel==='otemachi'?'大手町校':'校舎要確認');
-   if(!markers.has(id)){
-    const row=[received,stepLineSafeCell_(name),stepLineSafeCell_(school),day,'','公式LINEチャットの受信内容を確認してください',kind+'（公式LINE・要確認）',channelLabel+'：'+(aiKind?'AI判定・':'')+'LINEの原文を確認してから判断してください。','','','','','','','',id];
-    sheet.appendRow(row);markers.set(id,sheet.getLastRow());
+   for(const {notice:n,id} of pending){
+    if(!markers.has(id)){
+     const row=[received,stepLineSafeCell_(name),stepLineSafeCell_(school),n.day,'','公式LINEチャットの受信内容を確認してください',n.kind+'（公式LINE・要確認）',channelLabel+'：'+(n.ai?'AI判定・':'')+'LINEの原文を確認してから判断してください。','','','','','','','',id];
+     sheet.appendRow(row);markers.set(id,{row:sheet.getLastRow(),date:n.date});
+    }
+    log.appendRow([id,received,channelLabel,stepLineSafeCell_(display),stepLineSafeCell_(student?student.name:''),n.day,n.kind,student?(linkedIds.includes(student.id)?'登録済み送信者・要確認':'氏名候補一致・要確認'):(pendingIds.length?'仮登録候補あり・生徒名要確認':'生徒名要確認'),'転記済']);
+    known.set(id,{row:log.getLastRow(),state:'転記済',date:n.date});count++;
    }
-   log.appendRow([id,received,channelLabel,stepLineSafeCell_(display),stepLineSafeCell_(student?student.name:''),day,kind,student?(linkedIds.includes(student.id)?'登録済み送信者・要確認':'氏名候補一致・要確認'):(pendingIds.length?'仮登録候補あり・生徒名要確認':'生徒名要確認'),'転記済']);
-   known.set(id,{row:log.getLastRow(),state:'転記済'});count++;
   }
   SpreadsheetApp.flush();
   return {result:'ok',stepLineNotice:true,count:count};

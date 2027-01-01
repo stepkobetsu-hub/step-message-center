@@ -308,7 +308,7 @@ async function requestLineOriginal_(details,force=false){
  try{return await promise;}catch(e){lineOriginalRequests_.delete(details);throw e;}
 }
 function updateLineSender_(details,result){
- const span=details.querySelector('.lineSenderName');if(span){span.textContent=result.displayName?'LINE：'+result.displayName:'LINE登録名未確認';span.title=span.textContent;}
+ const span=details.querySelector('.lineSenderName');if(span){span.textContent=result.displayName?result.displayName:'登録名未確認';span.title=span.textContent;}
 }
 async function previewLineOriginal_(details){
  const span=details.querySelector('.linePreviewText');if(!span)return;
@@ -832,7 +832,7 @@ async function reviewNewLineMessages_(){
 }
 function aiStatusText_(r){
  if(!r)return '';
- if(r.ok)return r.checked?'LINE新着 '+r.checked+'件確認済（転記 '+(r.transferred||0)+'件）':'LINE新着なし・確認済';
+ if(r.ok)return r.checked?'LINE新着 '+r.checked+'件確認済（転記対象 '+(r.transferred||0)+'通）':'LINE新着なし・確認済';
  if(r.code==='AI_NOT_CONFIGURED')return 'LINE AI未接続（従来の候補検出を継続）';
  if(r.code==='LOGIN_REQUIRED')return 'LINE AI確認にはスタッフログインが必要です';
  return 'LINE AI未確認'+(Number.isFinite(r.pending)?' '+r.pending+'件':'')+'・次回再確認';
