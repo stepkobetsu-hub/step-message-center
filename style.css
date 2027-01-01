@@ -301,3 +301,37 @@
 .lineAbsenceDetails{margin-top:8px;padding-top:8px;border-top:1px solid #c7e4d0;overflow-wrap:anywhere;font-size:14px;white-space:normal}
 .lineAbsenceItem a{color:#075b38;font-weight:700;display:inline-block;margin-top:5px}
 @media(max-width:400px){.lineAbsenceTop,.lineAbsenceBottom{gap:4px}.lineAbsenceTop .receivedTime{font-size:10px}.lineAbsenceBadge{font-size:10px;padding:1px 4px}}
+
+/* Ver.31.21: red = caution, green = final confirmation */
+#confirmModal .confirmDialog{border-color:#17854e;color:#123e30}
+#confirmModal .confirmDialog h2,#confirmModal .confirmRecipients h3{color:#11643d}
+#confirmModal .confirmWarning{background:#eaf8ef;border-color:#85cba4;color:#125e37}
+#confirmModal .confirmDetails .confirmCount{color:#137841}
+#confirmModal .confirmDetails>div,#confirmModal .confirmRecipients ul{border-color:#c7e6d2;background:#f6fbf7}
+#confirmModal .confirmSendBtn{background:#168348;border-color:#0f6838;color:#fff}
+#confirmModal .confirmCancelBtn{background:#edf6f0;border-color:#9bc9ab;color:#194e35}
+#nonarrivalCheckModal .nonarrivalCheckDialog{border-color:#c21e33;color:#471521}
+#nonarrivalCheckModal h2{color:#a10d24}
+#nonarrivalCheckModal .confirmWarning{background:#fff0f1;border-color:#ef9ca8;color:#a10d24}
+#nonarrivalCheckModal .confirmSendBtn{background:#b6162c;border-color:#970c20;color:#fff}
+#nonarrivalCheckModal .confirmCancelBtn{background:#fff4f5;border-color:#d69aa4;color:#7e2030}
+#nonarrivalCheckModal .nonarrivalMatches li{display:block;background:#fff7f8;border:1px solid #edbec5;padding:10px 13px}
+.warningLine,.warningForm{width:100%;min-width:0}
+.warningLine summary,.warningForm{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;list-style:none;min-width:0}
+.warningLine summary{cursor:pointer;border-radius:5px}
+.warningLine summary::-webkit-details-marker{display:none}
+.warningLine summary:focus-visible{outline:2px solid #c21e33;outline-offset:3px}
+.warningName{font-size:clamp(20px,2.7vw,28px);font-weight:900;line-height:1.25;color:#082b43;overflow-wrap:anywhere}
+#nonarrivalCheckModal .nonarrivalKind{color:#a10d24;font-size:clamp(17px,2.2vw,23px);font-weight:900;background:#fce0e5;padding:3px 9px;border-radius:6px}
+#nonarrivalCheckModal .nonarrivalMeta{margin-left:auto;display:flex;gap:6px;align-items:center;color:#67515a;font-size:13px}
+#nonarrivalCheckModal .warningLine[open] .lineAbsenceExpand{transform:rotate(180deg)}
+.lineMark,.lineAbsenceItem a.lineMark,#nonarrivalCheckModal .nonarrivalMeta a.lineMark{flex:none;display:inline-flex;align-items:center;justify-content:center;background:#06a550;color:#fff;border-radius:7px;padding:2px 7px;font-weight:900;font-size:12px;line-height:1.4;text-decoration:none;margin:0;white-space:nowrap}
+.lineAbsenceTop .lineMark{margin-left:auto}
+.lineMark:focus-visible{outline:3px solid #234d35;outline-offset:2px}
+.lineOriginalPanel{background:#fff;border:1px solid #d6e2de;border-radius:8px;padding:9px 10px;margin-top:9px;white-space:normal;font-size:14px;color:#183b30;overflow-wrap:anywhere;line-height:1.5}
+.lineOriginalPanel:empty{display:none}
+.lineOriginalPanel p{margin:4px 0}
+.lineOriginalPanel .lineOriginalText{white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;line-height:1.6;margin:5px 0 0}
+.lineOriginalPanel a{color:#1267af;text-decoration:underline}
+.lineOriginalRetry{padding:3px 8px;border:1px solid #b8d1ee;border-radius:6px;background:#f2f8ff;color:#164d88;cursor:pointer;font-size:13px}
+@media(max-width:700px){#nonarrivalCheckModal .nonarrivalMeta{margin-left:0;flex-basis:100%}.warningName{font-size:21px}}

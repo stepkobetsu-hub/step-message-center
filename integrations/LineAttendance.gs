@@ -57,9 +57,19 @@ function stepLineMatch_(text,display,roster,previousRows){
  }
  return null;
 }
+function stepLineLookupOriginalId_(p){
+ const n=Number(p.row);if(!Number.isInteger(n)||n<2||n>200000)return {result:'error',stepLineNotice:true};
+ const sh=SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(SHEET_NAME);
+ if(n>sh.getLastRow())return {result:'ok',stepLineNotice:true,found:false};
+ const v=sh.getRange(n,1,1,16).getValues()[0], marker=String(v[15]||''), hit=marker.match(/^LINE:(main|otemachi):(\d{5,40})$/);
+ if(!hit||hit[1]!==p.channel||String(v[1]||'')!==String(p.name||'')||!(v[0] instanceof Date)||Utilities.formatDate(v[0],'Asia/Tokyo','yyyy/MM/dd H:mm:ss')+'着'!==String(p.receivedLabel||''))return {result:'ok',stepLineNotice:true,found:false};
+ return {result:'ok',stepLineNotice:true,found:true,messageId:hit[2]};
+}
 function stepLineReceive_(p){
  if(!stepLineBridgeValid_(p.bridgeKey))return {result:'error',stepLineNotice:true};
- if(!['main','otemachi'].includes(p.channel)||!Array.isArray(p.events)||p.events.length>100)return {result:'error',stepLineNotice:true};
+ if(!['main','otemachi'].includes(p.channel))return {result:'error',stepLineNotice:true};
+ if(p.lookupOriginal===true)return stepLineLookupOriginalId_(p);
+ if(!Array.isArray(p.events)||p.events.length>100)return {result:'error',stepLineNotice:true};
  const lock=LockService.getScriptLock();if(!lock.tryLock(10000))return {result:'error',stepLineNotice:true};
  try{
   const ss=SpreadsheetApp.openById(SPREADSHEET_ID),sheet=ss.getSheetByName(SHEET_NAME);

@@ -282,6 +282,39 @@ function absenceNameMatches_(student,item){
 function isLineAbsence_(item){return /公式LINE/.test(String(item.kind||''));}
 function isOtemachiLine_(item){return String(item.other||'').includes('大手町校公式LINE：');}
 function lineChatUrl_(item){return isOtemachiLine_(item)?'https://chat.line.biz/account/@304hnsyx':'https://chat.line.biz/U4ec286ef731d320a710bfa6cc796b713';}
+function lineMark_(item){return `<a class="lineMark" href="${lineChatUrl_(item)}" target="_blank" rel="noopener noreferrer" aria-label="${isOtemachiLine_(item)?'大手町校専用':'本体'}公式LINEを開く" title="公式LINEを開く">${isOtemachiLine_(item)?'大手町LINE':'LINE'}</a>`;}
+function lineOriginalAttrs_(item){return `data-line-original="1" data-line-channel="${isOtemachiLine_(item)?'otemachi':'main'}" data-line-row="${escapeHTML(String(item.row||''))}" data-line-name="${escapeHTML(item.name||'')}" data-line-received="${escapeHTML(item.receivedLabel||'')}"`;}
+function lineOriginalPanel_(){return '<div class="lineOriginalPanel" role="status" aria-live="polite"></div>';}
+function lineLoginMessage_(panel){
+ panel.innerHTML='<p>スタッフログイン後、原文を確認できます。</p><a href="https://stepkobetsu-hub.github.io/seiseki-kanri/system_portal.html" target="_blank" rel="noopener noreferrer">スタッフログイン</a>　<button type="button" class="lineOriginalRetry">再確認</button>';
+}
+async function showLineOriginal_(details){
+ const panel=details.querySelector('.lineOriginalPanel');if(!panel||!details.open)return;
+ const ticket=String(Number(details.dataset.loadTicket||0)+1);details.dataset.loadTicket=ticket;
+ let token='';try{token=JSON.parse(localStorage.getItem('stepStaffAppAuth')||'null')?.systemPortalSessionToken||'';}catch(e){}
+ if(!token){lineLoginMessage_(panel);return;}
+ panel.textContent='原文を取得しています…';
+ try{
+  const response=await fetch('https://jbiolkvegexkqjcwtyye.supabase.co/functions/v1/step-line-attendance-v1?action=original&channel='+encodeURIComponent(details.dataset.lineChannel),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({systemPortalSessionToken:token,row:Number(details.dataset.lineRow),name:details.dataset.lineName,receivedLabel:details.dataset.lineReceived}),signal:AbortSignal.timeout(35000),cache:'no-store'});
+  const result=await response.json();
+  if(!details.open||details.dataset.loadTicket!==ticket||!details.isConnected)return;
+  if(response.status===401){lineLoginMessage_(panel);return;}
+  if(result.ok&&typeof result.text==='string'){
+   panel.replaceChildren();const label=document.createElement('strong');label.textContent='保護者からの原文';const original=document.createElement('p');original.className='lineOriginalText';original.textContent=result.text;panel.append(label,original);return;
+  }
+  if(result.code==='NOT_STORED'){panel.textContent='原文保存開始前の連絡です。LINEマークから元のチャットをご確認ください。';return;}
+  if(result.code==='NO_MATCH'){panel.textContent='連絡の更新・取り消しがありました。一覧を更新してください。';return;}
+  throw Error('original unavailable');
+ }catch(e){if(details.open&&details.dataset.loadTicket===ticket&&details.isConnected){panel.innerHTML='原文を取得できませんでした。 <button type="button" class="lineOriginalRetry">再試行</button>';}}
+}
+document.addEventListener('toggle',event=>{
+ const d=event.target;if(!d?.matches?.('details[data-line-original]'))return;
+ if(d.open)showLineOriginal_(d);else{d.dataset.loadTicket=String(Number(d.dataset.loadTicket||0)+1);const p=d.querySelector('.lineOriginalPanel');if(p)p.replaceChildren();}
+},true);
+document.addEventListener('click',event=>{
+ const btn=event.target.closest?.('.lineOriginalRetry');if(btn){event.preventDefault();event.stopPropagation();showLineOriginal_(btn.closest('details[data-line-original]'));}
+ if(event.target.closest?.('.lineMark'))event.stopPropagation();
+});
 function absenceKindShort_(item){return String(item.kind||'連絡あり').replace(/（公式LINE[^）]*）/g,'').trim()||'連絡あり';}
 function findTodayAbsenceWarnings_(items,recipients,now=new Date()){
   const day=japanDateKey_(now);
@@ -325,7 +358,7 @@ async function showNonarrivalCheck_(recipients){
       <h2 id="nonarrivalCheckTitle">当日の連絡にご注意ください</h2>
       <p class="confirmWarning">${result.formChecked?'欠席・遅刻・早退の連絡があります。確認のうえ送信してください。':'当日の連絡を取得できませんでした。確認のうえ送信してください。'}</p>
       <div class="nonarrivalCheckContent">
-        ${matches.length?`<ul class="nonarrivalMatches">${matches.map(({student,item})=>`<li><b>${escapeHTML(student?student.name+'さん':'生徒名未確認（'+(item.school||'校舎不明')+'）')}</b><span class="nonarrivalKind">${escapeHTML(absenceKindShort_(item))}</span><span class="nonarrivalMeta">${isLineAbsence_(item)?`<a href="${lineChatUrl_(item)}" target="_blank" rel="noopener noreferrer">${isOtemachiLine_(item)?'大手町LINE':'公式LINE'}</a>`:'欠席連絡フォーム'}${item.receivedLabel?'　'+escapeHTML(item.receivedLabel):''}</span></li>`).join('')}</ul>`:''}
+        ${matches.length?`<ul class="nonarrivalMatches">${matches.map(({student,item})=>`<li>${isLineAbsence_(item)?`<details class="warningLine" ${lineOriginalAttrs_(item)}><summary><span class="warningName">${escapeHTML(student?student.name+'さん':'生徒名未確認（'+(item.school||'校舎不明')+'）')}</span><span class="nonarrivalKind">${escapeHTML(absenceKindShort_(item))}</span><span class="nonarrivalMeta">${lineMark_(item)} ${escapeHTML(item.receivedLabel||'')} <span class="lineAbsenceExpand" aria-hidden="true">▾</span></span></summary>${lineOriginalPanel_()}</details>`:`<div class="warningForm"><span class="warningName">${escapeHTML(student?student.name+'さん':'生徒名未確認')}</span><span class="nonarrivalKind">${escapeHTML(absenceKindShort_(item))}</span><span class="nonarrivalMeta">欠席連絡フォーム ${escapeHTML(item.receivedLabel||'')}</span></div>`}</li>`).join('')}</ul>`:''}
       </div>
       <div class="confirmActions">
         <button id="nonarrivalCancelBtn" type="button" class="confirmCancelBtn">送信キャンセルをして確認する</button>
@@ -337,7 +370,7 @@ async function showNonarrivalCheck_(recipients){
     let settled=false;
     const finish=ok=>{
       if(settled)return;settled=true;
-      document.removeEventListener('keydown',keydown,true);modal.classList.add('hidden');
+      document.removeEventListener('keydown',keydown,true);modal.classList.add('hidden');modal.querySelectorAll('details[data-line-original]').forEach(d=>{d.open=false;d.querySelector('.lineOriginalPanel')?.replaceChildren();});
       document.body.style.overflow=previousOverflow;
       if(previousFocus?.isConnected)previousFocus.focus();
       resolve(ok);
@@ -746,7 +779,7 @@ function renderAbsences(snapshot,options={}){
   $('absenceList').innerHTML=nearestDateFirst.map(a=>{
     const line=isLineAbsence_(a), ote=isOtemachiLine_(a);
     const date=`<b>${escapeHTML(a.dateLabel)}</b>${a.receivedLabel?` <span class="receivedTime">${escapeHTML(a.receivedLabel)}</span>`:''}`;
-    if(line)return `<details class="absenceItem lineAbsenceItem ${a.isToday?'today':''}"><summary aria-label="${escapeHTML(a.name+' '+absenceKindShort_(a)+' LINE連絡の詳細')}"><span class="lineAbsenceTop">${date}<span class="lineAbsenceBadge">${ote?'大手町LINE':'LINE'}</span></span><span class="lineAbsenceBottom"><span class="lineAbsencePerson">${escapeHTML(a.school)}　<b>${escapeHTML(a.name)}</b></span><span class="lineAbsenceKind">${escapeHTML(absenceKindShort_(a))}</span><span class="lineAbsenceExpand" aria-hidden="true">▾</span></span></summary><div class="lineAbsenceDetails"><div>${escapeHTML(a.kind)}　${escapeHTML(a.reason||'')}</div><div class="muted">${escapeHTML(a.other||'')}</div><a href="${lineChatUrl_(a)}" target="_blank" rel="noopener noreferrer">LINEチャットを確認</a></div></details>`;
+    if(line)return `<details class="absenceItem lineAbsenceItem ${a.isToday?'today':''}" ${lineOriginalAttrs_(a)}><summary aria-label="${escapeHTML(a.name+' '+absenceKindShort_(a)+' LINE連絡の詳細')}"><span class="lineAbsenceTop">${date}${lineMark_(a)}</span><span class="lineAbsenceBottom"><span class="lineAbsencePerson">${escapeHTML(a.school)}　<b>${escapeHTML(a.name)}</b></span><span class="lineAbsenceKind">${escapeHTML(absenceKindShort_(a))}</span><span class="lineAbsenceExpand" aria-hidden="true">▾</span></span></summary><div class="lineAbsenceDetails">${lineOriginalPanel_()}</div></details>`;
     return `<div class="absenceItem ${a.isToday?'today':''}">${date}<div>${escapeHTML(a.school)}　${escapeHTML(a.name)}</div><div>${escapeHTML(a.kind)}　${escapeHTML(a.reason||'')}</div><div class="muted">${escapeHTML(a.other||'')}</div></div>`;
   }).join('')||`<div class="muted">${emptyText}</div>`;
   const status=$('absenceAutoStatus');
