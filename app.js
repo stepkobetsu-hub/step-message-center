@@ -318,8 +318,8 @@ async function showNonarrivalCheck_(recipients){
           <a href="https://docs.google.com/spreadsheets/d/1c2He5p_FMXGq0Gor74wIrJKtdBvTdjmO992ZkNSVuLQ/edit?gid=977809345#gid=977809345" target="_blank" rel="noopener noreferrer">欠席・遅刻・早退の回答シートを開く</a>
         </section>
         <section class="nonarrivalSource"><h3>保護者用公式LINE（神領校・大手町校）</h3>
-          <p class="nonarrivalAlert">本体公式LINEの受信候補も上に表示します。大手町専用LINEは自動取得未接続です。取り込み前・生徒名要確認・専用LINE分は、公式LINEチャットで直接確認してください。</p>
-          <a href="https://chat.line.biz/U4ec286ef731d320a710bfa6cc796b713" target="_blank" rel="noopener noreferrer">公式LINEチャットを開く</a>　<a href="https://manager.line.biz/" target="_blank" rel="noopener noreferrer">公式LINEアカウント一覧</a>　<a href="https://docs.google.com/spreadsheets/d/1c2He5p_FMXGq0Gor74wIrJKtdBvTdjmO992ZkNSVuLQ/edit?gid=1633372934" target="_blank" rel="noopener noreferrer">LINE候補の照合記録</a>
+          <p class="nonarrivalAlert">本体・大手町校専用公式LINEの受信候補も上に表示します。取り込み開始前のメッセージや生徒名要確認の連絡は、公式LINEチャットで直接確認してください。</p>
+          <a href="https://chat.line.biz/U4ec286ef731d320a710bfa6cc796b713" target="_blank" rel="noopener noreferrer">本体公式LINEチャット</a>　<a href="https://chat.line.biz/account/@304hnsyx" target="_blank" rel="noopener noreferrer">大手町校専用LINEチャット</a>　<a href="https://manager.line.biz/" target="_blank" rel="noopener noreferrer">公式LINEアカウント一覧</a>　<a href="https://docs.google.com/spreadsheets/d/1c2He5p_FMXGq0Gor74wIrJKtdBvTdjmO992ZkNSVuLQ/edit?gid=1633372934" target="_blank" rel="noopener noreferrer">LINE候補の照合記録</a>
         </section>
       </div>
       <div class="confirmActions">
@@ -738,7 +738,7 @@ function renderAbsences(snapshot,options={}){
   const normalized=normalizeAbsenceSnapshot_(snapshot);
   const nearestDateFirst=sortAbsencesForDisplay_(normalized.items);
   const emptyText=options.confirmed?'本日以降の欠席遅刻連絡はありません。':'最新データを確認しています…';
-  $('absenceList').innerHTML=nearestDateFirst.map(a=>{const line=/公式LINE/.test(String(a.kind||''));return `<div class="absenceItem ${a.isToday?'today':''}${line?' lineAbsenceItem':''}"><b>${escapeHTML(a.dateLabel)}</b>${a.receivedLabel?` <span class="receivedTime">${escapeHTML(a.receivedLabel)}</span>`:''}${line?'<span class="lineAbsenceBadge">公式LINE・要確認</span>':''}<div>${escapeHTML(a.school)}　${escapeHTML(a.name)}</div><div>${escapeHTML(a.kind)}　${escapeHTML(a.reason||'')}</div><div class="muted">${escapeHTML(a.other||'')}</div>${line?'<a href="https://chat.line.biz/U4ec286ef731d320a710bfa6cc796b713" target="_blank" rel="noopener noreferrer">LINEチャットを確認</a>':''}</div>`}).join('')||`<div class="muted">${emptyText}</div>`;
+  $('absenceList').innerHTML=nearestDateFirst.map(a=>{const line=/公式LINE/.test(String(a.kind||''));const ote=String(a.other||'').includes('大手町校公式LINE：');return `<div class="absenceItem ${a.isToday?'today':''}${line?' lineAbsenceItem':''}"><b>${escapeHTML(a.dateLabel)}</b>${a.receivedLabel?` <span class="receivedTime">${escapeHTML(a.receivedLabel)}</span>`:''}${line?`<span class="lineAbsenceBadge">${ote?'大手町校公式LINE':'公式LINE'}・要確認</span>`:''}<div>${escapeHTML(a.school)}　${escapeHTML(a.name)}</div><div>${escapeHTML(a.kind)}　${escapeHTML(a.reason||'')}</div><div class="muted">${escapeHTML(a.other||'')}</div>${line?`<a href="${ote?'https://chat.line.biz/account/@304hnsyx':'https://chat.line.biz/U4ec286ef731d320a710bfa6cc796b713'}" target="_blank" rel="noopener noreferrer">LINEチャットを確認</a>`:''}</div>`}).join('')||`<div class="muted">${emptyText}</div>`;
   const status=$('absenceAutoStatus');
   if(status){
     const updated=absenceUpdatedLabel_(normalized);

@@ -86,12 +86,12 @@ function stepLineReceive_(p){
    if(!Number.isFinite(Number(e.timestamp))||Number(e.timestamp)<Date.now()-7*86400000||Number(e.timestamp)>Date.now()+300000)continue;
    const kind=stepLineKind_(e.text);
    if(!kind)continue;
-   const display=stepLineProfile_(e.userId,p.channel), student=stepLineMatch_(e.text,display,roster,prev);
+   const display=p.channel==='otemachi'?String(e.displayName||'').slice(0,100):stepLineProfile_(e.userId,p.channel), student=stepLineMatch_(e.text,display,roster,prev);
    const day=stepLineDay_(Number(e.timestamp),e.text), received=new Date(Number(e.timestamp));
    const name=student?student.name:'公式LINE（生徒名要確認）';
    const school=student?student.school:(p.channel==='otemachi'?'大手町校':'校舎要確認');
    if(!markers.has(id)){
-    const row=[received,stepLineSafeCell_(name),stepLineSafeCell_(school),day,'','公式LINEチャットの受信内容を確認してください',kind+'（公式LINE・要確認）','LINEの原文を確認してから判断してください。','','','','','','','',id];
+    const row=[received,stepLineSafeCell_(name),stepLineSafeCell_(school),day,'','公式LINEチャットの受信内容を確認してください',kind+'（公式LINE・要確認）',channelLabel+'：LINEの原文を確認してから判断してください。','','','','','','','',id];
     sheet.appendRow(row);markers.set(id,sheet.getLastRow());
    }
    log.appendRow([id,received,channelLabel,stepLineSafeCell_(display),stepLineSafeCell_(student?student.name:''),day,kind,student?'氏名候補一致・要確認':'生徒名要確認','転記済']);

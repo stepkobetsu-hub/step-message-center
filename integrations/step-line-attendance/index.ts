@@ -5,7 +5,8 @@ const enc=new TextEncoder();
 const json=(v:unknown,status=200)=>new Response(JSON.stringify(v),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
 const eq=(a:string,b:string)=>{if(a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);return d===0};
 const headers={'apikey':SERVICE,'Authorization':'Bearer '+SERVICE,'Content-Type':'application/json'};
-async function config(channel:string){const r=await fetch(SUPA+'/rest/v1/step_line_attendance_config?channel=eq.'+channel+'&select=channel_secret,bridge_key',{headers});if(!r.ok)throw Error('config read');const a=await r.json();return a[0]||null;}
+async function config(channel:string){const r=await fetch(SUPA+'/rest/v1/step_line_attendance_config?channel=eq.'+channel+'&select=channel_secret,bridge_key,profile_token',{headers});if(!r.ok)throw Error('config read');const a=await r.json();return a[0]||null;}
+async function profile(uid:string,token:string){if(!token||!/^U[0-9a-f]{32}$/i.test(uid||''))return '';try{const r=await fetch('https://api.line.me/v2/bot/profile/'+encodeURIComponent(uid),{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(5000)});if(!r.ok)return '';const p=await r.json();return String(p.displayName||'').slice(0,100)}catch{return ''}}
 async function verify(body:string,signature:string,secret:string){
  const key=await crypto.subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
  const mac=await crypto.subtle.sign('HMAC',key,enc.encode(body));
@@ -32,7 +33,7 @@ Deno.serve(async(req)=>{
   for(const e of data.events){
    if(e.source?.type!=='user')continue;
    if(e.type==='message'&&e.message?.type==='text'&&typeof e.message.text==='string'&&candidate(e.message.text)){
-    events.push({type:'message',eventId:e.webhookEventId,messageId:e.message.id,userId:e.source.userId,timestamp:e.timestamp,text:e.message.text.slice(0,2000)});
+    events.push({type:'message',eventId:e.webhookEventId,messageId:e.message.id,userId:e.source.userId,timestamp:e.timestamp,text:e.message.text.slice(0,2000),displayName:channel==='otemachi'?await profile(e.source.userId,c.profile_token):undefined});
    }else if(e.type==='unsend'&&e.unsend?.messageId){
     events.push({type:'unsend',eventId:e.webhookEventId,messageId:e.unsend.messageId,userId:e.source.userId,timestamp:e.timestamp});
    }
