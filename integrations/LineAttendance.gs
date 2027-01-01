@@ -139,16 +139,20 @@ function stepLineReceive_(p){
    }
    if(old)continue;
    if(!Number.isFinite(Number(e.timestamp))||Number(e.timestamp)<Date.now()-7*86400000||Number(e.timestamp)>Date.now()+300000)continue;
-   const kind=stepLineKind_(e.text);
+   const aiKinds=['欠席','遅刻','早退','授業変更','出席・訂正','要確認'];
+   const aiKind=aiKinds.includes(e.aiKind)?e.aiKind:'';
+   const kind=aiKind||stepLineKind_(e.text);
    if(!kind)continue;
    const display=p.channel==='otemachi'?String(e.displayName||'').slice(0,100):stepLineProfile_(e.userId,p.channel);
    const senderKey=/^[0-9a-f]{64}$/.test(String(e.senderKey||''))?e.senderKey:'', linkedIds=senderKey?stepLineLinkedIds_(p.channel,senderKey,''):[], pendingIds=stepLineLinkedIds_(p.channel,'',display);
    const student=stepLineMatch_(e.text,display,roster,prev,linkedIds,pendingIds);
-   const day=stepLineDay_(Number(e.timestamp),e.text), received=new Date(Number(e.timestamp));
+   const aiDate=String(e.aiDate||'');
+   const parsed=/^\d{4}-\d{2}-\d{2}$/.test(aiDate)?new Date(aiDate+'T12:00:00+09:00'):null;
+   const day=aiKind&&parsed&&!isNaN(parsed.getTime())?parsed:stepLineDay_(Number(e.timestamp),e.text), received=new Date(Number(e.timestamp));
    const name=student?student.name:'公式LINE（生徒名要確認）';
    const school=student?student.school:(p.channel==='otemachi'?'大手町校':'校舎要確認');
    if(!markers.has(id)){
-    const row=[received,stepLineSafeCell_(name),stepLineSafeCell_(school),day,'','公式LINEチャットの受信内容を確認してください',kind+'（公式LINE・要確認）',channelLabel+'：LINEの原文を確認してから判断してください。','','','','','','','',id];
+    const row=[received,stepLineSafeCell_(name),stepLineSafeCell_(school),day,'','公式LINEチャットの受信内容を確認してください',kind+'（公式LINE・要確認）',channelLabel+'：'+(aiKind?'AI判定・':'')+'LINEの原文を確認してから判断してください。','','','','','','','',id];
     sheet.appendRow(row);markers.set(id,sheet.getLastRow());
    }
    log.appendRow([id,received,channelLabel,stepLineSafeCell_(display),stepLineSafeCell_(student?student.name:''),day,kind,student?(linkedIds.includes(student.id)?'登録済み送信者・要確認':'氏名候補一致・要確認'):(pendingIds.length?'仮登録候補あり・生徒名要確認':'生徒名要確認'),'転記済']);

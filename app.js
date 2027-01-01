@@ -415,7 +415,7 @@ async function checkNonarrivalContacts_(recipients){
     if(!snapshot||snapshot.ok!==true||snapshot.skipped||!Array.isArray(snapshot.items))throw new Error('元データの最新確認ができませんでした');
     renderAbsences(snapshot,{confirmed:true});
     rememberAbsenceSnapshot_(normalizeAbsenceSnapshot_(snapshot));
-    return {formChecked:true,matches:findTodayAbsenceWarnings_(snapshot.items,recipients)};
+    return {formChecked:snapshot.lineAIReview?.ok===true,matches:findTodayAbsenceWarnings_(snapshot.items,recipients)};
   }catch(e){
     return {formChecked:false,matches:[]};
   }
@@ -434,7 +434,7 @@ async function showNonarrivalCheck_(recipients){
     const matches=result.matches;
     modal.innerHTML=`<section class="confirmDialog nonarrivalCheckDialog" role="dialog" aria-modal="true" aria-labelledby="nonarrivalCheckTitle">
       <h2 id="nonarrivalCheckTitle">当日の連絡にご注意ください</h2>
-      <p class="confirmWarning">${result.formChecked?'欠席・遅刻・早退の連絡があります。確認のうえ送信してください。':'当日の連絡を取得できませんでした。確認のうえ送信してください。'}</p>
+      <p class="confirmWarning">${result.formChecked?'欠席・遅刻・早退の連絡があります。確認のうえ送信してください。':'当日の連絡に未確認情報があります。確認のうえ送信してください。'}</p>
       <div class="nonarrivalCheckContent">
         ${matches.length?`<ul class="nonarrivalMatches">${matches.map(({student,item})=>`<li>${isLineAbsence_(item)?`<details class="warningLine" ${lineOriginalAttrs_(item)}><summary><span class="warningName">${escapeHTML(student?student.name+'さん':'要確認')}</span>${!student?linePreview_():''}<span class="nonarrivalKind">${escapeHTML(absenceKindShort_(item))}</span><span class="nonarrivalMeta">${lineMark_(item)} ${escapeHTML(item.receivedLabel||'')} <span class="lineAbsenceExpand" aria-hidden="true">▾</span></span></summary>${lineOriginalPanel_()}</details>`:`<div class="warningForm"><span class="warningName">${escapeHTML(student?student.name+'さん':'生徒名未確認')}</span><span class="nonarrivalKind">${escapeHTML(absenceKindShort_(item))}</span><span class="nonarrivalMeta">欠席連絡フォーム ${escapeHTML(item.receivedLabel||'')}</span></div>`}</li>`).join('')}</ul>`:''}
       </div>
@@ -816,13 +816,39 @@ function normalizeAbsenceSnapshot_(value){
   if(value && Array.isArray(value.items))return {items:value.items,updatedAt:value.updatedAt||''};
   throw new Error('欠席連絡データの形式が正しくありません。');
 }
+let lineAIReviewStatus_=null;
+async function reviewNewLineMessages_(){
+ let token='';try{token=JSON.parse(localStorage.getItem('stepStaffAppAuth')||'null')?.systemPortalSessionToken||'';}catch(e){}
+ if(!token)return {ok:false,code:'LOGIN_REQUIRED'};
+ try{
+  let checked=0,transferred=0,result;
+  for(let batch=0;batch<3;batch++){
+   const r=await fetch('https://jbiolkvegexkqjcwtyye.supabase.co/functions/v1/step-line-attendance-v1?action=reviewNew',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({systemPortalSessionToken:token}),signal:AbortSignal.timeout(110000),cache:'no-store'});
+   result=await r.json();checked+=Number(result.checked||0);transferred+=Number(result.transferred||0);
+   if(result.code!=='AI_PENDING'||!result.checked)break;
+  }
+  return {...result,checked,transferred};
+ }catch(e){return {ok:false,code:'AI_RETRY'};}
+}
+function aiStatusText_(r){
+ if(!r)return '';
+ if(r.ok)return r.checked?'LINE新着 '+r.checked+'件確認済（転記 '+(r.transferred||0)+'件）':'LINE新着なし・確認済';
+ if(r.code==='AI_NOT_CONFIGURED')return 'LINE AI未接続（従来の候補検出を継続）';
+ if(r.code==='LOGIN_REQUIRED')return 'LINE AI確認にはスタッフログインが必要です';
+ return 'LINE AI未確認'+(Number.isFinite(r.pending)?' '+r.pending+'件':'')+'・次回再確認';
+}
 async function requestAbsenceData_(refreshSource=false){
   if(refreshSource){
     if(absenceRefreshPromise)return absenceRefreshPromise;
     const readInFlight=absenceReadPromise;
     absenceRefreshPromise=Promise.resolve(readInFlight)
       .catch(()=>{})
-      .then(()=>api.refreshAbsences())
+      .then(async()=>{
+        const status=$('absenceAutoStatus');if(status)status.textContent='LINE新着を確認中…';
+        lineAIReviewStatus_=await reviewNewLineMessages_();
+        const snapshot=await api.refreshAbsences();
+        return {...snapshot,lineAIReview:lineAIReviewStatus_};
+      })
       .finally(()=>{absenceRefreshPromise=null});
     return absenceRefreshPromise;
   }
@@ -864,7 +890,7 @@ function renderAbsences(snapshot,options={}){
   const status=$('absenceAutoStatus');
   if(status){
     const updated=absenceUpdatedLabel_(normalized);
-    status.textContent=options.local?'保存データを表示中（最新確認中）…':(updated?`データ更新：${updated}`:'最新データを確認しました');
+    status.textContent=options.local?'保存データを表示中（最新確認中）…':(updated?`データ更新：${updated}`:'最新データを確認しました')+(lineAIReviewStatus_?'　'+aiStatusText_(lineAIReviewStatus_):'');
   }
 }
 async function loadAbsences(options={}){
