@@ -264,6 +264,86 @@ async function load(){
 }
 function syncDate(){ $('dateDisplay').value=fmtDate($('dateInput').value) }
 function openNativeDate(){ $('dateInput').showPicker?.(); $('dateInput').click() }
+
+/* 未到着メール専用：最後の送信確認の前に、当日の連絡を確認する。 */
+function isNonarrivalPayload_(payload){
+  return payload.templateId==='mada'||/まだお見えになっておりません|未到着連絡/.test(String(payload.subject||''));
+}
+function japanDateKey_(now=new Date()){
+  return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now)
+    .filter(p=>['year','month','day'].includes(p.type)).reduce((o,p)=>(o[p.type]=p.value,o),{});
+}
+function absenceNameMatches_(student,item){
+  const name=normalizeStudentSearch_(item.name).replace(/(?:さん|様|くん|君)$/,'');
+  if(!name)return false;
+  const names=[student.name,student.kana,student.furigana].map(normalizeStudentSearch_).filter(Boolean);
+  return names.some(n=>n===name||(Math.min(n.length,name.length)>=2&&(n.includes(name)||name.includes(n))));
+}
+function findTodayAbsenceWarnings_(items,recipients,now=new Date()){
+  const day=japanDateKey_(now);
+  return items.filter(item=>{
+    const m=String(item.dateLabel||'').match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})/);
+    return m ? m[1]===day.year&&m[2].padStart(2,'0')===day.month&&m[3].padStart(2,'0')===day.day : item.isToday===true;
+  }).flatMap(item=>recipients.filter(student=>absenceNameMatches_(student,item)).map(student=>({student,item})));
+}
+async function checkNonarrivalContacts_(recipients){
+  try{
+    // キャッシュ表示だけでは送信可としない。元シートの読み直しを要求する。
+    const snapshot=await api.refreshAbsences();
+    if(!snapshot||snapshot.ok!==true||snapshot.skipped||!Array.isArray(snapshot.items))throw new Error('元データの最新確認ができませんでした');
+    return {formChecked:true,matches:findTodayAbsenceWarnings_(snapshot.items,recipients)};
+  }catch(e){
+    return {formChecked:false,matches:[]};
+  }
+}
+async function showNonarrivalCheck_(recipients){
+  $('status').textContent='当日の欠席・遅刻・早退連絡を確認中です…';
+  const result=await checkNonarrivalContacts_(recipients);
+  $('status').textContent='';
+  // 保護者用LINE受信ログ未接続。確認済みとは表示せず、毎回手動確認を要求する。
+  return new Promise(resolve=>{
+    let modal=$('nonarrivalCheckModal');
+    if(!modal){
+      modal=document.createElement('div');modal.id='nonarrivalCheckModal';
+      modal.className='confirmOverlay hidden';document.body.appendChild(modal);
+    }
+    const matches=result.matches;
+    modal.innerHTML=`<section class="confirmDialog nonarrivalCheckDialog" role="dialog" aria-modal="true" aria-labelledby="nonarrivalCheckTitle">
+      <h2 id="nonarrivalCheckTitle">欠席・遅刻・早退連絡の確認</h2>
+      <p class="confirmWarning">${matches.length?'このような連絡があります。確認のうえ送信してください。':'未到着連絡を送る前に、当日の連絡を確認してください。'}</p>
+      <div class="nonarrivalCheckContent">
+        <p><b>送信対象：</b>${recipients.map(s=>escapeHTML(s.name)+'さん').join('、')}</p>
+        <section class="nonarrivalSource"><h3>欠席・遅刻・早退フォーム</h3>
+          ${result.formChecked?(matches.length?`<p><b>当日の該当連絡：${matches.length}件（授業時間帯を問わず照合）</b></p><ul class="nonarrivalMatches">${matches.map(({student,item})=>`<li><b>${escapeHTML(student.name)}さん</b>　${escapeHTML(item.kind||'連絡あり')}<div>連絡名：${escapeHTML(item.name)}　${escapeHTML(item.school)}</div><div>${escapeHTML(item.dateLabel)}　${escapeHTML(item.receivedLabel)}</div><div>${escapeHTML(item.reason)}　${escapeHTML(item.other)}</div></li>`).join('')}</ul>`:'<p>当日の該当連絡は見つかりませんでした。</p>'):'<p class="nonarrivalAlert">元データを最新確認できませんでした。回答シートを直接確認してください。</p>'}
+          <a href="https://docs.google.com/spreadsheets/d/1c2He5p_FMXGq0Gor74wIrJKtdBvTdjmO992ZkNSVuLQ/edit?gid=977809345#gid=977809345" target="_blank" rel="noopener noreferrer">欠席・遅刻・早退の回答シートを開く</a>
+        </section>
+        <section class="nonarrivalSource"><h3>保護者用公式LINE（神領校・大手町校）</h3>
+          <p class="nonarrivalAlert">受信履歴の自動取得は未接続です。両校の公式LINEで当日の欠席・遅刻・早退の連絡がないか、生徒名で確認してください。</p>
+          <a href="https://chat.line.biz/U4ec286ef731d320a710bfa6cc796b713" target="_blank" rel="noopener noreferrer">公式LINEチャットを開く</a>　<a href="https://manager.line.biz/" target="_blank" rel="noopener noreferrer">公式LINEアカウント一覧</a>
+        </section>
+      </div>
+      <div class="confirmActions">
+        <button id="nonarrivalCancelBtn" type="button" class="confirmCancelBtn">送信キャンセルをして確認する</button>
+        <button id="nonarrivalContinueBtn" type="button" class="confirmSendBtn">確認できているので、送信画面にすすむ</button>
+      </div>
+      </section>`;
+    const cancel=$('nonarrivalCancelBtn'), next=$('nonarrivalContinueBtn');
+    const previousFocus=document.activeElement, previousOverflow=document.body.style.overflow;
+    let settled=false;
+    const finish=ok=>{
+      if(settled)return;settled=true;
+      document.removeEventListener('keydown',keydown,true);modal.classList.add('hidden');
+      document.body.style.overflow=previousOverflow;
+      if(previousFocus?.isConnected)previousFocus.focus();
+      resolve(ok);
+    };
+    const keydown=e=>{if(e.key==='Escape'){e.preventDefault();finish(false)}else if(e.key==='Enter'&&e.target!==cancel&&e.target!==next&&e.target?.tagName!=='A'){e.preventDefault()}};
+    cancel.onclick=()=>finish(false);next.onclick=()=>finish(true);
+    document.addEventListener('keydown',keydown,true);document.body.style.overflow='hidden';modal.classList.remove('hidden');
+    requestAnimationFrame(()=>cancel.focus());
+  });
+}
+
 function showConfirm(delivery=null,payload=null,recipients=null){
   const arr=recipients||[...selected.values()];
   const title=payload?payload.subject:$('subjectInput').value;
@@ -466,6 +546,10 @@ async function send(){
     renderFiles();
     const recipients=[...selected.values()].map(s=>({...s}));
     const payload={templateId:currentTemplate?.id||'',subject:$('subjectInput').value,body:$('bodyInput').value,studentIds:[...selected.keys()],dateText:jpDateOnly($('dateInput').value),dateValue:$('dateInput').value,weekday:W[new Date($('dateInput').value+'T00:00:00').getDay()],timeText:timeText(),attachments:await buildAttachments()};
+    if(isNonarrivalPayload_(payload)){
+      if(delivery){alert('未到着連絡は当日の連絡を確認してから送信する必要があるため、今すぐ配信を選択してください。');return;}
+      if(!(await showNonarrivalCheck_(recipients)))return;
+    }
     if(!(await showConfirm(delivery,payload,recipients)))return;
     requestId=createSendRequestId();
     if(delivery){

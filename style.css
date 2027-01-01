@@ -267,3 +267,18 @@
   .confirmMainFree .confirmDetails>.confirmFreeBody{flex:0 0 auto;min-height:0}
   .confirmMainFree .confirmDetails .confirmFreeBodyScroll{flex:0 1 auto;min-height:90px;max-height:240px}
 }
+
+
+/* 未到着送信の事前確認 */
+.nonarrivalCheckDialog{height:auto;max-height:94vh;min-height:0}
+.nonarrivalCheckDialog .confirmWarning{flex:0 0 auto}
+.nonarrivalCheckContent{min-height:0;overflow:auto;flex:1 1 auto;text-align:left;font-size:17px;padding:0 3px}
+.nonarrivalCheckContent p{margin:7px 0}
+.nonarrivalSource{border:1px solid #cad6e2;border-radius:13px;background:#f7fafc;padding:13px;margin:10px 0}
+.nonarrivalSource h3{margin:0 0 6px;font-size:19px}
+.nonarrivalSource a{color:#164d88;font-weight:700;display:inline-block;padding:6px 0}
+.nonarrivalAlert{color:#8f1021;font-weight:700}
+.nonarrivalMatches{list-style:none;padding:0;margin:8px 0}
+.nonarrivalMatches li{background:#fff1e8;border:1px solid #f2b57e;border-radius:9px;padding:9px 12px;margin:6px 0;overflow-wrap:anywhere}
+.nonarrivalCheckDialog .confirmActions{gap:12px}
+.nonarrivalCheckDialog .confirmCancelBtn,.nonarrivalCheckDialog .confirmSendBtn{font-size:clamp(16px,2vw,20px);white-space:normal;line-height:1.4}
