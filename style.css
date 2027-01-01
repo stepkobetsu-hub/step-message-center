@@ -335,3 +335,8 @@
 .lineOriginalPanel a{color:#1267af;text-decoration:underline}
 .lineOriginalRetry{padding:3px 8px;border:1px solid #b8d1ee;border-radius:6px;background:#f2f8ff;color:#164d88;cursor:pointer;font-size:13px}
 @media(max-width:700px){#nonarrivalCheckModal .nonarrivalMeta{margin-left:0;flex-basis:100%}.warningName{font-size:21px}}
+
+/* Ver.31.22: unidentified LINE notices show the original text instead of long placeholder names. */
+.lineUnknownLabel{flex:none;color:#794512;font-size:14px;font-weight:900;background:#fff4d9;border:1px solid #edcd86;border-radius:5px;padding:1px 5px}
+.linePreviewText{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#173e26;font-size:14px;line-height:1.5}
+.warningLine .linePreviewText{flex:1 1 200px;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere;color:#331923;font-size:16px}

@@ -288,18 +288,51 @@ function lineOriginalPanel_(){return '<div class="lineOriginalPanel" role="statu
 function lineLoginMessage_(panel){
  panel.innerHTML='<p>スタッフログイン後、原文を確認できます。</p><a href="https://stepkobetsu-hub.github.io/seiseki-kanri/system_portal.html" target="_blank" rel="noopener noreferrer">スタッフログイン</a>　<button type="button" class="lineOriginalRetry">再確認</button>';
 }
-async function showLineOriginal_(details){
- const panel=details.querySelector('.lineOriginalPanel');if(!panel||!details.open)return;
- const ticket=String(Number(details.dataset.loadTicket||0)+1);details.dataset.loadTicket=ticket;
- let token='';try{token=JSON.parse(localStorage.getItem('stepStaffAppAuth')||'null')?.systemPortalSessionToken||'';}catch(e){}
- if(!token){lineLoginMessage_(panel);return;}
- panel.textContent='原文を取得しています…';
- try{
+function unknownLine_(item){
+ return isLineAbsence_(item)&&(/生徒名要確認/.test(String(item.name||''))||/校舎要確認/.test(String(item.school||'')));
+}
+function linePreview_(){return '<span class="linePreviewText" aria-live="polite">原文確認中…</span>';}
+const lineOriginalRequests_=new WeakMap();
+async function requestLineOriginal_(details,force=false){
+ const previous=lineOriginalRequests_.get(details);
+ if(previous&&!force&&Date.now()-previous.at<30000)return previous.promise;
+ const promise=(async()=>{
+  let token='';try{token=JSON.parse(localStorage.getItem('stepStaffAppAuth')||'null')?.systemPortalSessionToken||'';}catch(e){}
+  if(!token)return {ok:false,code:'LOGIN_REQUIRED'};
   const response=await fetch('https://jbiolkvegexkqjcwtyye.supabase.co/functions/v1/step-line-attendance-v1?action=original&channel='+encodeURIComponent(details.dataset.lineChannel),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({systemPortalSessionToken:token,row:Number(details.dataset.lineRow),name:details.dataset.lineName,receivedLabel:details.dataset.lineReceived}),signal:AbortSignal.timeout(35000),cache:'no-store'});
   const result=await response.json();
+  if(response.status===401)return {ok:false,code:'LOGIN_REQUIRED'};
+  return result;
+ })();
+ lineOriginalRequests_.set(details,{at:Date.now(),promise});
+ try{return await promise;}catch(e){lineOriginalRequests_.delete(details);throw e;}
+}
+async function previewLineOriginal_(details){
+ const span=details.querySelector('.linePreviewText');if(!span)return;
+ try{
+  const result=await requestLineOriginal_(details);
+  if(!details.isConnected)return;
+  span.textContent=result.ok&&typeof result.text==='string'?result.text:result.code==='LOGIN_REQUIRED'?'スタッフログイン後に表示':result.code==='NOT_STORED'?'原文未保存（LINEで確認）':result.code==='NO_MATCH'?'一覧を更新してください':'原文はクリックして再確認';
+ }catch(e){if(details.isConnected)span.textContent='原文はクリックして再確認';}
+}
+function previewUnknownLines_(root){
+ if(!root?.querySelectorAll)return;
+ const items=[...root.querySelectorAll('details[data-line-original]')].filter(d=>d.querySelector('.linePreviewText'));
+ // 同時接続を増やし過ぎず、各原文は認証済みAPIから取得する。
+ const queue=[...items];
+ const worker=async()=>{while(queue.length){const d=queue.shift();if(d?.isConnected)await previewLineOriginal_(d);}};
+ Promise.all(Array.from({length:Math.min(3,queue.length)},worker)).catch(()=>{});
+}
+async function showLineOriginal_(details,force=false){
+ const panel=details?.querySelector('.lineOriginalPanel');if(!panel||!details.open)return;
+ const ticket=String(Number(details.dataset.loadTicket||0)+1);details.dataset.loadTicket=ticket;
+ panel.textContent='原文を取得しています…';
+ try{
+  const result=await requestLineOriginal_(details,force);
   if(!details.open||details.dataset.loadTicket!==ticket||!details.isConnected)return;
-  if(response.status===401){lineLoginMessage_(panel);return;}
+  if(result.code==='LOGIN_REQUIRED'){lineLoginMessage_(panel);return;}
   if(result.ok&&typeof result.text==='string'){
+   const span=details.querySelector('.linePreviewText');if(span)span.textContent=result.text;
    panel.replaceChildren();const label=document.createElement('strong');label.textContent='保護者からの原文';const original=document.createElement('p');original.className='lineOriginalText';original.textContent=result.text;panel.append(label,original);return;
   }
   if(result.code==='NOT_STORED'){panel.textContent='原文保存開始前の連絡です。LINEマークから元のチャットをご確認ください。';return;}
@@ -312,7 +345,7 @@ document.addEventListener('toggle',event=>{
  if(d.open)showLineOriginal_(d);else{d.dataset.loadTicket=String(Number(d.dataset.loadTicket||0)+1);const p=d.querySelector('.lineOriginalPanel');if(p)p.replaceChildren();}
 },true);
 document.addEventListener('click',event=>{
- const btn=event.target.closest?.('.lineOriginalRetry');if(btn){event.preventDefault();event.stopPropagation();showLineOriginal_(btn.closest('details[data-line-original]'));}
+ const btn=event.target.closest?.('.lineOriginalRetry');if(btn){event.preventDefault();event.stopPropagation();showLineOriginal_(btn.closest('details[data-line-original]'),true);}
  if(event.target.closest?.('.lineMark'))event.stopPropagation();
 });
 function absenceKindShort_(item){return String(item.kind||'連絡あり').replace(/（公式LINE[^）]*）/g,'').trim()||'連絡あり';}
@@ -358,7 +391,7 @@ async function showNonarrivalCheck_(recipients){
       <h2 id="nonarrivalCheckTitle">当日の連絡にご注意ください</h2>
       <p class="confirmWarning">${result.formChecked?'欠席・遅刻・早退の連絡があります。確認のうえ送信してください。':'当日の連絡を取得できませんでした。確認のうえ送信してください。'}</p>
       <div class="nonarrivalCheckContent">
-        ${matches.length?`<ul class="nonarrivalMatches">${matches.map(({student,item})=>`<li>${isLineAbsence_(item)?`<details class="warningLine" ${lineOriginalAttrs_(item)}><summary><span class="warningName">${escapeHTML(student?student.name+'さん':'生徒名未確認（'+(item.school||'校舎不明')+'）')}</span><span class="nonarrivalKind">${escapeHTML(absenceKindShort_(item))}</span><span class="nonarrivalMeta">${lineMark_(item)} ${escapeHTML(item.receivedLabel||'')} <span class="lineAbsenceExpand" aria-hidden="true">▾</span></span></summary>${lineOriginalPanel_()}</details>`:`<div class="warningForm"><span class="warningName">${escapeHTML(student?student.name+'さん':'生徒名未確認')}</span><span class="nonarrivalKind">${escapeHTML(absenceKindShort_(item))}</span><span class="nonarrivalMeta">欠席連絡フォーム ${escapeHTML(item.receivedLabel||'')}</span></div>`}</li>`).join('')}</ul>`:''}
+        ${matches.length?`<ul class="nonarrivalMatches">${matches.map(({student,item})=>`<li>${isLineAbsence_(item)?`<details class="warningLine" ${lineOriginalAttrs_(item)}><summary><span class="warningName">${escapeHTML(student?student.name+'さん':'要確認')}</span>${!student?linePreview_():''}<span class="nonarrivalKind">${escapeHTML(absenceKindShort_(item))}</span><span class="nonarrivalMeta">${lineMark_(item)} ${escapeHTML(item.receivedLabel||'')} <span class="lineAbsenceExpand" aria-hidden="true">▾</span></span></summary>${lineOriginalPanel_()}</details>`:`<div class="warningForm"><span class="warningName">${escapeHTML(student?student.name+'さん':'生徒名未確認')}</span><span class="nonarrivalKind">${escapeHTML(absenceKindShort_(item))}</span><span class="nonarrivalMeta">欠席連絡フォーム ${escapeHTML(item.receivedLabel||'')}</span></div>`}</li>`).join('')}</ul>`:''}
       </div>
       <div class="confirmActions">
         <button id="nonarrivalCancelBtn" type="button" class="confirmCancelBtn">送信キャンセルをして確認する</button>
@@ -370,14 +403,14 @@ async function showNonarrivalCheck_(recipients){
     let settled=false;
     const finish=ok=>{
       if(settled)return;settled=true;
-      document.removeEventListener('keydown',keydown,true);modal.classList.add('hidden');modal.querySelectorAll('details[data-line-original]').forEach(d=>{d.open=false;d.querySelector('.lineOriginalPanel')?.replaceChildren();});
+      document.removeEventListener('keydown',keydown,true);modal.classList.add('hidden');modal.querySelectorAll('details[data-line-original]').forEach(d=>{d.open=false;d.querySelector('.lineOriginalPanel')?.replaceChildren();d.querySelector('.linePreviewText')?.replaceChildren();});modal.innerHTML='';
       document.body.style.overflow=previousOverflow;
       if(previousFocus?.isConnected)previousFocus.focus();
       resolve(ok);
     };
     const keydown=e=>{if(e.key==='Escape'){e.preventDefault();finish(false)}else if(e.key==='Enter'&&e.target!==cancel&&e.target!==next&&e.target?.tagName!=='A'){e.preventDefault()}};
     cancel.onclick=()=>finish(false);next.onclick=()=>finish(true);
-    document.addEventListener('keydown',keydown,true);document.body.style.overflow='hidden';modal.classList.remove('hidden');
+    document.addEventListener('keydown',keydown,true);document.body.style.overflow='hidden';modal.classList.remove('hidden');previewUnknownLines_(modal);
     requestAnimationFrame(()=>cancel.focus());
   });
 }
@@ -779,9 +812,10 @@ function renderAbsences(snapshot,options={}){
   $('absenceList').innerHTML=nearestDateFirst.map(a=>{
     const line=isLineAbsence_(a), ote=isOtemachiLine_(a);
     const date=`<b>${escapeHTML(a.dateLabel)}</b>${a.receivedLabel?` <span class="receivedTime">${escapeHTML(a.receivedLabel)}</span>`:''}`;
-    if(line)return `<details class="absenceItem lineAbsenceItem ${a.isToday?'today':''}" ${lineOriginalAttrs_(a)}><summary aria-label="${escapeHTML(a.name+' '+absenceKindShort_(a)+' LINE連絡の詳細')}"><span class="lineAbsenceTop">${date}${lineMark_(a)}</span><span class="lineAbsenceBottom"><span class="lineAbsencePerson">${escapeHTML(a.school)}　<b>${escapeHTML(a.name)}</b></span><span class="lineAbsenceKind">${escapeHTML(absenceKindShort_(a))}</span><span class="lineAbsenceExpand" aria-hidden="true">▾</span></span></summary><div class="lineAbsenceDetails">${lineOriginalPanel_()}</div></details>`;
+    if(line)return `<details class="absenceItem lineAbsenceItem ${a.isToday?'today':''}" ${lineOriginalAttrs_(a)}><summary aria-label="${escapeHTML((unknownLine_(a)?'要確認':a.name)+' '+absenceKindShort_(a)+' LINE連絡の詳細')}"><span class="lineAbsenceTop">${date}${lineMark_(a)}</span><span class="lineAbsenceBottom">${unknownLine_(a)?`<b class="lineUnknownLabel">要確認</b>${linePreview_()}`:`<span class="lineAbsencePerson">${escapeHTML(a.school)}　<b>${escapeHTML(a.name)}</b></span>`}${unknownLine_(a)?'':`<span class="lineAbsenceKind">${escapeHTML(absenceKindShort_(a))}</span>`}<span class="lineAbsenceExpand" aria-hidden="true">▾</span></span></summary><div class="lineAbsenceDetails">${lineOriginalPanel_()}</div></details>`;
     return `<div class="absenceItem ${a.isToday?'today':''}">${date}<div>${escapeHTML(a.school)}　${escapeHTML(a.name)}</div><div>${escapeHTML(a.kind)}　${escapeHTML(a.reason||'')}</div><div class="muted">${escapeHTML(a.other||'')}</div></div>`;
   }).join('')||`<div class="muted">${emptyText}</div>`;
+  if(options.confirmed)previewUnknownLines_($('absenceList'));
   const status=$('absenceAutoStatus');
   if(status){
     const updated=absenceUpdatedLabel_(normalized);

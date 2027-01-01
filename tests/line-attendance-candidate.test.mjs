@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+const gas=fs.readFileSync(new URL('../integrations/LineAttendance.gs',import.meta.url),'utf8');
+const edge=fs.readFileSync(new URL('../integrations/step-line-attendance/index.ts',import.meta.url),'utf8');
+const classify=new Function(gas.slice(gas.indexOf('function stepLineNormalize_'),gas.indexOf('function stepLineDay_'))+';return stepLineKind_')();
+const candidate=new Function(edge.slice(edge.indexOf('function candidate('),edge.indexOf('Deno.serve')).replace('text:string','text')+';return candidate')();
+test('時刻、コマ、出席の表現は両側で遅刻候補',()=>{for(const text of ['出席します','5時','6時30分','6時半','6時35分','8時','2コマ目','3コマ目','２つめ','３つめ','参加','行きます','18:35から','第二コマ目','2こま目']){assert.equal(candidate(text),true,text);assert.equal(classify(text),'遅刻候補',text)}});
+test('明示の欠席・遅刻・早退を優先',()=>{for(const [text,kind] of [['5時からの授業を欠席します','欠席'],['遅刻します','遅刻'],['早退します','早退']]){assert.equal(candidate(text),true);assert.equal(classify(text),kind)}});
+test('参加費・出席番号の質問や挨拶は除外',()=>{for(const text of ['いつもありがとうございます','参加費について質問です','出席番号を教えてください']){assert.equal(candidate(text),false);assert.equal(classify(text),'')}});
