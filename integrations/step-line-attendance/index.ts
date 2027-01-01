@@ -146,8 +146,13 @@ async function checkAI(input:any){
  if(!await staffVerified(String(input.systemPortalSessionToken||'')))return staffJson({ok:false,code:'LOGIN_REQUIRED'},401);
  if(!AI_KEY)return staffJson({ok:false,code:'AI_NOT_CONFIGURED'});
  try{
-  const rows=['本日、学校からまだ戻れていません。','18時半から参加します。','月謝の引き落とし口座を変更したいです。','今日は途中で迎えに行きます。'].map(original_text=>({channel:'main',received_at:new Date().toISOString(),original_text}));
-  const d=await classifyRows(rows);return staffJson({ok:true,decisions:d.map(x=>x.decision.kind)});
+  const channels=['main','otemachi'];
+  const messages=['本日、学校からまだ戻れていません。','18時半から参加します。','月謝の引き落とし口座を変更したいです。','今日は途中で迎えに行きます。'];
+  const rows=channels.flatMap(channel=>messages.map(original_text=>({channel,received_at:new Date().toISOString(),original_text})));
+  const configs=await Promise.all(channels.map(config));
+  if(configs.some(c=>!c?.channel_secret||!c?.bridge_key)||!configs[1]?.profile_token)return staffJson({ok:false,code:'CHANNEL_CONFIG'},503);
+  const d=await classifyRows(rows);
+  return staffJson({ok:true,channels:channels.map(channel=>({channel,configured:true,decisions:d.filter(x=>x.row.channel===channel).map(x=>x.decision.kind)}))});
  }catch{return staffJson({ok:false,code:'AI_RETRY'},503);}
 }
 async function reviewNew(input:any){
