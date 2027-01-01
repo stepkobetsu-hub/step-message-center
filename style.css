@@ -343,3 +343,19 @@
 
 /* Ver.31.23: LINE sender registration */
 .lineSenderName{flex:0 1 40%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#085d35;font-size:14px;font-weight:900}.warningLine .lineSenderName{flex:0 1 auto;max-width:100%;color:#9b172b;font-size:16px}.lineFullSender{display:block;font-size:17px;color:#124c31}.lineAssignment{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;border-top:1px solid #d8e6dc;margin-top:12px;padding-top:10px}.lineAssignment input,.lineAssignment select{width:100%;min-width:0;padding:8px;border:1px solid #b1c8ba;border-radius:7px;background:white;font:inherit;color:#183b30}.lineAssignment button{background:#137b46;color:#fff;border:1px solid #12643a;border-radius:7px;padding:9px;font-weight:800;cursor:pointer}.lineAssignment button:disabled{opacity:.5;cursor:default}.lineAssignment small,.lineAssignStatus{font-size:13px;color:#355f46;margin:0}.lineAssignStatus:empty{display:none}
+
+/* Ver.31.26: conspicuous per-notice checklist */
+#nonarrivalCheckModal .nonarrivalCheckTally{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 2px 8px;color:#a10d24;flex:none}
+#nonarrivalCheckModal .nonarrivalCheckTally strong{display:inline-flex;align-items:baseline;gap:5px;font-size:clamp(19px,2.4vw,25px);font-weight:900;line-height:1.15}
+#nonarrivalCheckModal .nonarrivalCheckTally b{font-size:clamp(29px,4vw,38px);line-height:1;font-weight:950}
+#nonarrivalReviewedCount{font-size:clamp(13px,1.6vw,17px);font-weight:800;color:#7c2836;white-space:nowrap}
+#nonarrivalCheckModal .nonarrivalMatches li.nonarrivalCheckRow{display:grid;grid-template-columns:46px minmax(0,1fr);align-items:start;gap:12px;border:1px solid #e7a5af;border-left:5px solid #c21e33;background:#fff6f7;padding:10px 12px;box-shadow:0 1px 2px #7d14200b}
+#nonarrivalCheckModal .warningCheck{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;align-self:start;cursor:pointer;color:#a10d24;font-size:11px;font-weight:800;margin-top:2px;line-height:1.25}
+#nonarrivalCheckModal .warningReviewCheck{appearance:none;-webkit-appearance:none;width:32px;height:32px;min-width:32px;min-height:32px;margin:0;background:#fff;border:3px solid #b72438;border-radius:6px;display:grid;place-content:center;cursor:pointer;box-shadow:0 1px 2px #a10d2422}
+#nonarrivalCheckModal .warningReviewCheck:checked{background:#14854e;border-color:#116b3f;box-shadow:none}
+#nonarrivalCheckModal .warningReviewCheck:checked::after{content:"";width:9px;height:16px;border:solid #fff;border-width:0 3px 3px 0;transform:rotate(45deg);margin-top:-3px}
+#nonarrivalCheckModal .warningReviewCheck:focus-visible{outline:3px solid #2573b6;outline-offset:3px}
+#nonarrivalCheckModal .warningCheckMessage{min-width:0;align-self:center}
+#nonarrivalCheckModal .nonarrivalMatches li.nonarrivalCheckRow.reviewed{border-color:#8abf9e;border-left-color:#16834b;background:#f4fbf6}
+#nonarrivalCheckModal .nonarrivalCheckRow.reviewed .warningCheck{color:#126840}
+@media(max-width:600px){#nonarrivalCheckModal .nonarrivalMatches li.nonarrivalCheckRow{grid-template-columns:34px minmax(0,1fr);gap:7px;padding:8px}#nonarrivalCheckModal .warningReviewCheck{width:28px;height:28px;min-width:28px;min-height:28px}#nonarrivalCheckModal .nonarrivalCheckTally{padding:2px 0 5px}}
