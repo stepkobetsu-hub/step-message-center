@@ -318,8 +318,8 @@ async function showNonarrivalCheck_(recipients){
           <a href="https://docs.google.com/spreadsheets/d/1c2He5p_FMXGq0Gor74wIrJKtdBvTdjmO992ZkNSVuLQ/edit?gid=977809345#gid=977809345" target="_blank" rel="noopener noreferrer">欠席・遅刻・早退の回答シートを開く</a>
         </section>
         <section class="nonarrivalSource"><h3>保護者用公式LINE（神領校・大手町校）</h3>
-          <p class="nonarrivalAlert">公式LINEから転記された候補も上に表示します。取り込み前の連絡・生徒名要確認・自動取得未接続のアカウントは、公式LINEチャットで直接確認してください。</p>
-          <a href="https://chat.line.biz/U4ec286ef731d320a710bfa6cc796b713" target="_blank" rel="noopener noreferrer">公式LINEチャットを開く</a>　<a href="https://manager.line.biz/" target="_blank" rel="noopener noreferrer">公式LINEアカウント一覧</a>
+          <p class="nonarrivalAlert">本体公式LINEの受信候補も上に表示します。大手町専用LINEは自動取得未接続です。取り込み前・生徒名要確認・専用LINE分は、公式LINEチャットで直接確認してください。</p>
+          <a href="https://chat.line.biz/U4ec286ef731d320a710bfa6cc796b713" target="_blank" rel="noopener noreferrer">公式LINEチャットを開く</a>　<a href="https://manager.line.biz/" target="_blank" rel="noopener noreferrer">公式LINEアカウント一覧</a>　<a href="https://docs.google.com/spreadsheets/d/1c2He5p_FMXGq0Gor74wIrJKtdBvTdjmO992ZkNSVuLQ/edit?gid=1633372934" target="_blank" rel="noopener noreferrer">LINE候補の照合記録</a>
         </section>
       </div>
       <div class="confirmActions">
