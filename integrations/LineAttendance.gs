@@ -1,0 +1,103 @@
+
+// STEP保護者LINEの欠席・遅刻・早退候補（署名確認サーバー経由のみ）
+const STEP_LINE_NOTICE_LOG_='LINE欠席取込';
+const STEP_LINE_MARKER_='LINE取込ID';
+function stepLineHex_(bytes){return bytes.map(function(b){return ('0'+((b+256)%256).toString(16)).slice(-2)}).join('');}
+function stepLineBridgeKey_(){return stepLineHex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,'step-line-attendance-bridge-v1:'+LINE_TOKEN,Utilities.Charset.UTF_8));}
+function stepLineEqual_(a,b){if(typeof a!=='string'||a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);return d===0;}
+function stepLineNormalize_(s){return String(s||'').normalize('NFKC').replace(/髙/g,'高').replace(/﨑/g,'崎').replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60)).replace(/[\s　]/g,'');}
+function stepLineKind_(text){
+ const t=stepLineNormalize_(text), kinds=[];
+ if(/欠席|お休み|休みます|休ませ|休む|休ま[せす]|おやすみ|やすみます|伺え|行けな|行かれな|参加できな/.test(t))kinds.push('欠席');
+ if(/遅刻|遅れ|遅くな|間に合わ/.test(t))kinds.push('遅刻');
+ if(/早退|早めに帰|早く帰|途中で帰|早迎え/.test(t))kinds.push('早退');
+ return kinds.join('・');
+}
+function stepLineDay_(timestamp,text){
+ const received=new Date(timestamp);
+ const today=Utilities.formatDate(received,'Asia/Tokyo','yyyy-MM-dd').split('-').map(Number);
+ const t=String(text||'').normalize('NFKC');
+ let y=today[0],m=today[1],d=today[2],delta=/明後日|あさって/.test(t)?2:/明日|あした/.test(t)?1:/昨日|きのう/.test(t)?-1:0;
+ const md=t.match(/(?:(\d{4})年)?(\d{1,2})月(\d{1,2})日/)||t.match(/(?:(\d{4})[\/-])?(\d{1,2})[\/-](\d{1,2})(?!\d)/);
+ if(md){y=Number(md[1]||y);m=Number(md[2]);d=Number(md[3]);delta=0;}
+ const result=new Date(Date.UTC(y,m-1,d+delta,3));
+ if(md&&(result.getUTCMonth()!==m-1||result.getUTCDate()!==d))return new Date(Date.UTC(today[0],today[1]-1,today[2],3));
+ return result;
+}
+function stepLineSafeCell_(s){return String(s||'').replace(/^[=+\-@\t\r]/,c=>"'"+c).slice(0,500);}
+function stepLineProfile_(uid,channel){
+ if(channel!=='main'||!/^U[0-9a-f]{32}$/i.test(uid||''))return '';
+ try{
+  const r=UrlFetchApp.fetch('https://api.line.me/v2/bot/profile/'+uid,{headers:{Authorization:'Bearer '+LINE_TOKEN},muteHttpExceptions:true});
+  if(r.getResponseCode()===200)return String(JSON.parse(r.getContentText()).displayName||'').slice(0,100);
+ }catch(e){}
+ return '';
+}
+function stepLineRoster_(){
+ try{
+  const sh=SpreadsheetApp.openById('1CIJkTlYUcUkbb8jBdFc6L8D5ubTGsxwNxFv01ten-Zk').getSheetByName('☆マスタ');
+  const v=sh.getDataRange().getValues(), sc=v[0].indexOf('校舎');
+  if(sc<0)return [];
+  return v.slice(1).filter(r=>String(r[1])==='1'&&r[0]&&r[4]).map(r=>({name:String(r[4]),kana:String(r[5]||''),school:String(r[sc]||'').replace(/^神領$/,'神領校').replace(/^大手$/,'大手町校')}));
+ }catch(e){return [];}
+}
+function stepLineMatch_(text,display,roster,previousRows){
+ const t=stepLineNormalize_(text),p=stepLineNormalize_(display);
+ const keys=s=>[stepLineNormalize_(s.name),stepLineNormalize_(s.kana)].filter(k=>k.length>=3);
+ const inText=roster.filter(s=>keys(s).some(k=>t.includes(k)));
+ if(inText.length===1)return inText[0];
+ if(inText.length>1)return null;
+ const profile=roster.filter(s=>keys(s).some(k=>p===k||[k+'母',k+'父',k+'ママ',k+'パパ',k+'保護者'].includes(p)));
+ if(profile.length===1)return profile[0];
+ if(profile.length>1)return null;
+ if(p){
+  const byPast=roster.filter(s=>previousRows.some(r=>stepLineNormalize_(r[8])===p&&stepLineNormalize_(r[1])===stepLineNormalize_(s.name)));
+  if(byPast.length===1)return byPast[0];
+ }
+ return null;
+}
+function stepLineReceive_(p){
+ if(!stepLineEqual_(p.bridgeKey,stepLineBridgeKey_()))return {result:'error',stepLineNotice:true};
+ if(!['main','otemachi'].includes(p.channel)||!Array.isArray(p.events)||p.events.length>100)return {result:'error',stepLineNotice:true};
+ const lock=LockService.getScriptLock();if(!lock.tryLock(10000))return {result:'error',stepLineNotice:true};
+ try{
+  const ss=SpreadsheetApp.openById(SPREADSHEET_ID),sheet=ss.getSheetByName(SHEET_NAME);
+  let log=ss.getSheetByName(STEP_LINE_NOTICE_LOG_);
+  if(!log){log=ss.insertSheet(STEP_LINE_NOTICE_LOG_);log.appendRow(['LINE取込ID','受信日時','公式LINE','送信者表示名','照合生徒','対象日','内容候補','照合状況','転記状態']);log.setFrozenRows(1);}
+  const marker=sheet.getRange(1,16);
+  if(!marker.getValue())marker.setValue(STEP_LINE_MARKER_);
+  if(marker.getValue()!==STEP_LINE_MARKER_)throw Error('LINE marker column conflict');
+  const prev=sheet.getDataRange().getValues(),roster=stepLineRoster_();
+  const logRows=log.getDataRange().getValues();
+  const known=new Map(logRows.slice(1).map((r,i)=>[String(r[0]),{row:i+2,state:r[8]}]));
+  const markers=new Map(prev.slice(1).map((r,i)=>[String(r[15]||''),i+2]).filter(r=>r[0]));
+  const channelLabel=p.channel==='main'?'本体公式LINE':'大手町校公式LINE';
+  let count=0;
+  for(const e of p.events){
+   if(!e||!['message','unsend'].includes(e.type)||!/^\d{5,40}$/.test(String(e.messageId||'')))continue;
+   const id='LINE:'+p.channel+':'+e.messageId, old=known.get(id);
+   if(e.type==='unsend'){
+    if(markers.has(id)){sheet.getRange(markers.get(id),1,1,16).clearContent();markers.delete(id);}
+    if(old){log.getRange(old.row,2,1,8).clearContent();log.getRange(old.row,9).setValue('送信取消');}
+    else {log.appendRow([id,'','','','','','','','送信取消']);known.set(id,{row:log.getLastRow(),state:'送信取消'});}
+    continue;
+   }
+   if(old)continue;
+   if(!Number.isFinite(Number(e.timestamp))||Number(e.timestamp)<Date.now()-7*86400000||Number(e.timestamp)>Date.now()+300000)continue;
+   const kind=stepLineKind_(e.text);
+   if(!kind)continue;
+   const display=stepLineProfile_(e.userId,p.channel), student=stepLineMatch_(e.text,display,roster,prev);
+   const day=stepLineDay_(Number(e.timestamp),e.text), received=new Date(Number(e.timestamp));
+   const name=student?student.name:'公式LINE（生徒名要確認）';
+   const school=student?student.school:(p.channel==='otemachi'?'大手町校':'校舎要確認');
+   if(!markers.has(id)){
+    const row=[received,stepLineSafeCell_(name),stepLineSafeCell_(school),day,'','公式LINEチャットの受信内容を確認してください',kind+'（公式LINE・要確認）','LINEの原文を確認してから判断してください。','','','','','','','',id];
+    sheet.appendRow(row);markers.set(id,sheet.getLastRow());
+   }
+   log.appendRow([id,received,channelLabel,stepLineSafeCell_(display),stepLineSafeCell_(student?student.name:''),day,kind,student?'氏名候補一致・要確認':'生徒名要確認','転記済']);
+   known.set(id,{row:log.getLastRow(),state:'転記済'});count++;
+  }
+  SpreadsheetApp.flush();
+  return {result:'ok',stepLineNotice:true,count:count};
+ }finally{lock.releaseLock();}
+}

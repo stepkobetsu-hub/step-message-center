@@ -284,7 +284,7 @@ function findTodayAbsenceWarnings_(items,recipients,now=new Date()){
   return items.filter(item=>{
     const m=String(item.dateLabel||'').match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})/);
     return m ? m[1]===day.year&&m[2].padStart(2,'0')===day.month&&m[3].padStart(2,'0')===day.day : item.isToday===true;
-  }).flatMap(item=>recipients.filter(student=>absenceNameMatches_(student,item)).map(student=>({student,item})));
+  }).flatMap(item=>recipients.filter(student=>absenceNameMatches_(student,item)||(/公式LINE/.test(String(item.kind||''))&&/生徒名要確認/.test(String(item.name||'')))).map(student=>({student,item})));
 }
 async function checkNonarrivalContacts_(recipients){
   try{
@@ -300,7 +300,7 @@ async function showNonarrivalCheck_(recipients){
   $('status').textContent='当日の欠席・遅刻・早退連絡を確認中です…';
   const result=await checkNonarrivalContacts_(recipients);
   $('status').textContent='';
-  // 保護者用LINE受信ログ未接続。確認済みとは表示せず、毎回手動確認を要求する。
+  // LINE取込候補と未接続アカウントは、確認済みとは表示しない。
   return new Promise(resolve=>{
     let modal=$('nonarrivalCheckModal');
     if(!modal){
@@ -318,7 +318,7 @@ async function showNonarrivalCheck_(recipients){
           <a href="https://docs.google.com/spreadsheets/d/1c2He5p_FMXGq0Gor74wIrJKtdBvTdjmO992ZkNSVuLQ/edit?gid=977809345#gid=977809345" target="_blank" rel="noopener noreferrer">欠席・遅刻・早退の回答シートを開く</a>
         </section>
         <section class="nonarrivalSource"><h3>保護者用公式LINE（神領校・大手町校）</h3>
-          <p class="nonarrivalAlert">受信履歴の自動取得は未接続です。両校の公式LINEで当日の欠席・遅刻・早退の連絡がないか、生徒名で確認してください。</p>
+          <p class="nonarrivalAlert">公式LINEから転記された候補も上に表示します。取り込み前の連絡・生徒名要確認・自動取得未接続のアカウントは、公式LINEチャットで直接確認してください。</p>
           <a href="https://chat.line.biz/U4ec286ef731d320a710bfa6cc796b713" target="_blank" rel="noopener noreferrer">公式LINEチャットを開く</a>　<a href="https://manager.line.biz/" target="_blank" rel="noopener noreferrer">公式LINEアカウント一覧</a>
         </section>
       </div>
@@ -738,7 +738,7 @@ function renderAbsences(snapshot,options={}){
   const normalized=normalizeAbsenceSnapshot_(snapshot);
   const nearestDateFirst=sortAbsencesForDisplay_(normalized.items);
   const emptyText=options.confirmed?'本日以降の欠席遅刻連絡はありません。':'最新データを確認しています…';
-  $('absenceList').innerHTML=nearestDateFirst.map(a=>`<div class="absenceItem ${a.isToday?'today':''}"><b>${a.dateLabel}</b>${a.receivedLabel?` <span class="receivedTime">${a.receivedLabel}</span>`:''}<div>${a.school}　${a.name}</div><div>${a.kind}　${a.reason||''}</div><div class="muted">${a.other||''}</div></div>`).join('')||`<div class="muted">${emptyText}</div>`;
+  $('absenceList').innerHTML=nearestDateFirst.map(a=>{const line=/公式LINE/.test(String(a.kind||''));return `<div class="absenceItem ${a.isToday?'today':''}${line?' lineAbsenceItem':''}"><b>${escapeHTML(a.dateLabel)}</b>${a.receivedLabel?` <span class="receivedTime">${escapeHTML(a.receivedLabel)}</span>`:''}${line?'<span class="lineAbsenceBadge">公式LINE・要確認</span>':''}<div>${escapeHTML(a.school)}　${escapeHTML(a.name)}</div><div>${escapeHTML(a.kind)}　${escapeHTML(a.reason||'')}</div><div class="muted">${escapeHTML(a.other||'')}</div>${line?'<a href="https://chat.line.biz/U4ec286ef731d320a710bfa6cc796b713" target="_blank" rel="noopener noreferrer">LINEチャットを確認</a>':''}</div>`}).join('')||`<div class="muted">${emptyText}</div>`;
   const status=$('absenceAutoStatus');
   if(status){
     const updated=absenceUpdatedLabel_(normalized);
