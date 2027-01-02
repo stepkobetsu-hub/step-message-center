@@ -291,8 +291,91 @@ function lineStaffToken_(){
   return String(saved?.systemPortalSessionToken||saved?.gradeSessionToken||'');
  }catch{return '';}
 }
+
+const LINE_GOOGLE_SESSION_KEY='step_message_google_session_v1';
+const LINE_GOOGLE_CLIENT_ID='834800896732-av8egscri3s3osls070g04lrr5v12nq2.apps.googleusercontent.com';
+const LINE_EDGE='https://jbiolkvegexkqjcwtyye.supabase.co/functions/v1/step-line-attendance-v1';
+let googleAuthMemory_=null,googleInit_=false,googleAuthBusy_=false,googleLoginStarted_=false;
+function googleSession_(){
+ try{
+  const v=JSON.parse(localStorage.getItem(LINE_GOOGLE_SESSION_KEY)||'null')||googleAuthMemory_;
+  return v&&/^[a-f0-9]{64}$/.test(v.token)&&Date.parse(v.expiresAt)>Date.now()?v:null;
+ }catch{return googleAuthMemory_&&Date.parse(googleAuthMemory_.expiresAt)>Date.now()?googleAuthMemory_:null;}
+}
+function lineAuthPayload_(){return {systemPortalSessionToken:lineStaffToken_(),googleSessionToken:googleSession_()?.token||''};}
+function lineAuthKey_(){const a=lineAuthPayload_();return a.systemPortalSessionToken+'|'+a.googleSessionToken;}
+function hasLineAuth_(){const a=lineAuthPayload_();return !!(a.systemPortalSessionToken||a.googleSessionToken);}
+function googleAuthStatus_(text,showButton=false,showLogout=false){
+ const box=$('lineGoogleAuth'),state=$('lineGoogleStatus'),button=$('lineGoogleButton'),logout=$('lineGoogleLogout');
+ if(!box||!state||!button||!logout)return;
+ box.hidden=!text&&!showButton&&!showLogout;
+ state.textContent=text;button.hidden=!showButton;logout.hidden=!showLogout;
+}
+async function googleAuthPost_(action,body){
+ const r=await fetch(LINE_EDGE+'?action='+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000),cache:'no-store'});
+ return r.json();
+}
+function clearGoogleSession_(){
+ googleAuthMemory_=null;
+ try{localStorage.removeItem(LINE_GOOGLE_SESSION_KEY);}catch{}
+ window.dispatchEvent(new Event('stepLineAuthChanged'));
+}
+async function acceptGoogleCredential_(response){
+ if(googleAuthBusy_||!response?.credential)return;
+ googleAuthBusy_=true;googleAuthStatus_('Google認証を確認中…',false,false);
+ try{
+  const r=await googleAuthPost_('googleLogin',{credential:response.credential});
+  if(!r.ok||!/^[a-f0-9]{64}$/.test(r.token)||!(Date.parse(r.expiresAt)>Date.now())){
+   googleAuthStatus_('許可されたGoogleアカウントを選択してください。',true,false);return;
+  }
+  googleAuthMemory_={token:r.token,expiresAt:r.expiresAt};
+  try{localStorage.setItem(LINE_GOOGLE_SESSION_KEY,JSON.stringify(googleAuthMemory_));}catch{}
+  googleAuthStatus_('Google認証済み',false,true);
+  window.dispatchEvent(new Event('stepLineAuthChanged'));
+ }catch{googleAuthStatus_('Google認証に失敗しました。再試行してください。',true,false);}
+ finally{googleAuthBusy_=false;}
+}
+function setupGoogleIdentity_(auto=true){
+ const start=()=>{
+  if(!window.google?.accounts?.id)return;
+  if(!googleInit_){
+   google.accounts.id.initialize({client_id:LINE_GOOGLE_CLIENT_ID,callback:acceptGoogleCredential_,auto_select:true,use_fedcm_for_prompt:true,use_fedcm_for_button:true,button_auto_select:true,context:'signin'});
+   google.accounts.id.renderButton($('lineGoogleButton'),{theme:'outline',size:'medium',text:'signin_with',locale:'ja'});
+   googleInit_=true;
+  }
+  if(auto&&!googleLoginStarted_&&!googleSession_()){googleLoginStarted_=true;google.accounts.id.prompt();}
+ };
+ googleAuthStatus_('Googleアカウントで自動認証します',true,false);
+ if(window.google?.accounts?.id){start();return;}
+ const old=$('lineGoogleIdentityScript');if(old)return;
+ const script=document.createElement('script');script.id='lineGoogleIdentityScript';script.src='https://accounts.google.com/gsi/client';script.async=true;script.onload=start;script.onerror=()=>{script.remove();googleAuthStatus_('Google認証を読み込めません。ページを更新してください。',false,false);};document.head.append(script);
+}
+async function initLineGoogleAuth_(){
+ const session=googleSession_();
+ if(session){
+  googleAuthStatus_('Google認証を確認中…',false,false);
+  try{
+   const r=await googleAuthPost_('googleSession',{googleSessionToken:session.token});
+   if(r.ok){googleAuthStatus_('Google認証済み',false,true);return;}
+   if(r.code==='LOGIN_REQUIRED')clearGoogleSession_();
+   else {googleAuthStatus_('Google認証を再確認中',false,true);return;}
+  }catch{googleAuthStatus_('Google認証を再確認中',false,true);return;}
+ }
+ if(!lineStaffToken_())setupGoogleIdentity_();
+}
+function lineAuthRejected_(){
+ if(googleSession_())clearGoogleSession_();
+ setupGoogleIdentity_();
+}
+async function logoutLineGoogle_(){
+ const session=googleSession_();
+ if(session){try{await googleAuthPost_('googleLogout',{googleSessionToken:session.token});}catch{}}
+ clearGoogleSession_();try{window.google?.accounts?.id?.disableAutoSelect();}catch{}
+ googleLoginStarted_=true;setupGoogleIdentity_(false);
+}
+
 function lineLoginMessage_(panel){
- panel.innerHTML='<p>通常のスタッフ入口からログインすると、原文を表示できます。LINE公式のログインは不要です。</p><a href="https://stepkobetsu-hub.github.io/seiseki-kanri/" target="_blank" rel="noopener noreferrer">スタッフ入口</a>　<button type="button" class="lineOriginalRetry">再確認</button>';
+ panel.innerHTML='<p>Google認証後に原文を表示します。公式LINEへのログインは不要です。</p><button type="button" class="lineOriginalRetry">再確認</button>';setupGoogleIdentity_();
 }
 function unknownLine_(item){
  return isLineAbsence_(item)&&(/生徒名要確認/.test(String(item.name||''))||/校舎要確認/.test(String(item.school||'')));
@@ -300,14 +383,15 @@ function unknownLine_(item){
 function linePreview_(){return '<span class="lineSenderName">登録名確認中…</span><span class="linePreviewText" aria-live="polite">原文確認中…</span>';}
 const lineOriginalRequests_=new WeakMap();
 async function requestLineOriginal_(details,force=false){
- const token=lineStaffToken_();
- if(!token)return {ok:false,code:'LOGIN_REQUIRED'};
+ const token=lineAuthKey_();
+ if(!hasLineAuth_())return {ok:false,code:'LOGIN_REQUIRED'};
  const previous=lineOriginalRequests_.get(details);
  if(previous&&previous.token===token&&!force&&Date.now()-previous.at<30000)return previous.promise;
  const promise=(async()=>{
-  const response=await fetch('https://jbiolkvegexkqjcwtyye.supabase.co/functions/v1/step-line-attendance-v1?action=original&channel='+encodeURIComponent(details.dataset.lineChannel),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({systemPortalSessionToken:token,row:Number(details.dataset.lineRow),name:details.dataset.lineName,receivedLabel:details.dataset.lineReceived}),signal:AbortSignal.timeout(35000),cache:'no-store'});
+  const response=await fetch('https://jbiolkvegexkqjcwtyye.supabase.co/functions/v1/step-line-attendance-v1?action=original&channel='+encodeURIComponent(details.dataset.lineChannel),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...lineAuthPayload_(),row:Number(details.dataset.lineRow),name:details.dataset.lineName,receivedLabel:details.dataset.lineReceived}),signal:AbortSignal.timeout(35000),cache:'no-store'});
   const result=await response.json();
-  if(response.status===401||lineStaffToken_()!==token)return {ok:false,code:'LOGIN_REQUIRED'};
+  if(lineAuthKey_()!==token)return {ok:false,code:'LOGIN_REQUIRED'};
+   if(response.status===401){lineAuthRejected_();return {ok:false,code:'LOGIN_REQUIRED'};}
   return result;
  })();
  lineOriginalRequests_.set(details,{at:Date.now(),promise,token});
@@ -322,7 +406,7 @@ async function previewLineOriginal_(details){
   const result=await requestLineOriginal_(details);
   if(!details.isConnected)return;
   updateLineSender_(details,result);
-  span.textContent=result.ok&&typeof result.text==='string'?result.text:result.code==='LOGIN_REQUIRED'?'スタッフ入口でログイン後に表示':result.code==='NOT_STORED'?'原文未保存（LINEで確認）':result.code==='NO_MATCH'?'一覧を更新してください':'原文はクリックして再確認';
+  span.textContent=result.ok&&typeof result.text==='string'?result.text:result.code==='LOGIN_REQUIRED'?'Google認証後に表示':result.code==='NOT_STORED'?'原文未保存（LINEで確認）':result.code==='NO_MATCH'?'一覧を更新してください':'原文はクリックして再確認';
  }catch(e){if(details.isConnected)span.textContent='原文はクリックして再確認';}
 }
 function previewUnknownLines_(root){
@@ -832,13 +916,12 @@ function normalizeAbsenceSnapshot_(value){
 }
 let lineAIReviewStatus_=null;
 async function reviewNewLineMessages_(){
- const token=lineStaffToken_();
- if(!token)return {ok:false,code:'LOGIN_REQUIRED'};
+ if(!hasLineAuth_())return {ok:false,code:'LOGIN_REQUIRED'};
  try{
   let checked=0,transferred=0,result;
   for(let batch=0;batch<3;batch++){
-   const r=await fetch('https://jbiolkvegexkqjcwtyye.supabase.co/functions/v1/step-line-attendance-v1?action=reviewNew',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({systemPortalSessionToken:token}),signal:AbortSignal.timeout(110000),cache:'no-store'});
-   result=await r.json();checked+=Number(result.checked||0);transferred+=Number(result.transferred||0);
+   const r=await fetch('https://jbiolkvegexkqjcwtyye.supabase.co/functions/v1/step-line-attendance-v1?action=reviewNew',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(lineAuthPayload_()),signal:AbortSignal.timeout(110000),cache:'no-store'});
+   result=await r.json();if(r.status===401){lineAuthRejected_();return result;}checked+=Number(result.checked||0);transferred+=Number(result.transferred||0);
    if(result.code!=='AI_PENDING'||!result.checked)break;
   }
   return {...result,checked,transferred};
@@ -848,7 +931,7 @@ function aiStatusText_(r){
  if(!r)return '';
  if(r.ok)return r.checked?'LINE新着 '+r.checked+'件確認済（転記対象 '+(r.transferred||0)+'通）':'LINE新着なし・確認済';
  if(r.code==='AI_NOT_CONFIGURED')return 'LINE AI未接続（従来の候補検出を継続）';
- if(r.code==='LOGIN_REQUIRED')return 'LINE AI確認：スタッフ入口からログインしてください';
+ if(r.code==='LOGIN_REQUIRED')return 'LINE AI確認：Google認証待ち';
  return 'LINE AI未確認'+(Number.isFinite(r.pending)?' '+r.pending+'件':'')+'・次回再確認';
 }
 async function requestAbsenceData_(refreshSource=false){
@@ -977,19 +1060,22 @@ document.addEventListener('DOMContentLoaded',()=>{load().catch(e=>alert(e.messag
     loadAbsences({skipLocal:true,refreshSource:true}).catch(()=>{});
   };
   let refreshTimer=setTimeout(refreshAbsencesIfDue,refreshInterval);
-  let previousLineAuth=lineStaffToken_();
+  let previousLineAuth=lineAuthKey_();
   function syncLineStaffLogin_(){
-    const token=lineStaffToken_();
+    const token=lineAuthKey_();
     if(token===previousLineAuth)return false;
     previousLineAuth=token;
     // Discard displayed private originals when the shared staff login changes.
     document.querySelectorAll('details[data-line-original]').forEach(d=>{lineOriginalRequests_.delete(d);d.querySelector('.lineOriginalPanel')?.replaceChildren();d.open=false;const sender=d.querySelector('.lineSenderName'),preview=d.querySelector('.linePreviewText');if(sender)sender.textContent='登録名確認中…';if(preview)preview.textContent='原文確認中…';});
     previewUnknownLines_(document);
-    if(token)loadAbsences({skipLocal:true,refreshSource:true}).catch(()=>{});
+    if(hasLineAuth_())loadAbsences({skipLocal:true,refreshSource:true}).catch(()=>{});
     return true;
   }
-  window.addEventListener('storage',event=>{if(event.key==='stepStaffAppAuth'||event.key===null)syncLineStaffLogin_();});
+  window.addEventListener('storage',event=>{if(event.key==='stepStaffAppAuth'||event.key===LINE_GOOGLE_SESSION_KEY||event.key===null){if(event.key===LINE_GOOGLE_SESSION_KEY||event.key===null){googleAuthMemory_=null;if(googleSession_())googleAuthStatus_('Google認証済み',false,true);else googleAuthStatus_('Google認証待ち',true,false);}syncLineStaffLogin_();}});
+  window.addEventListener('stepLineAuthChanged',syncLineStaffLogin_);
+  $('lineGoogleLogout')?.addEventListener('click',logoutLineGoogle_);
+  initLineGoogleAuth_().catch(()=>{});
   document.addEventListener('visibilitychange',()=>{
-    if(!document.hidden&&!syncLineStaffLogin_())refreshAbsencesIfDue();
+    if(!document.hidden){if(!hasLineAuth_())setupGoogleIdentity_();if(!syncLineStaffLogin_())refreshAbsencesIfDue();}
   });
 });

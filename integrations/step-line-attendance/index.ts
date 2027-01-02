@@ -18,6 +18,63 @@ async function staffIdentity(token:string){
  if(d?.success!==true||!d.code||!(grade?['1','2','3','4']:['2','3','4']).includes(level))return null;
  return {level,canAssign:!grade&&['2','3','4'].includes(level)};
 }
+
+// Google Identity Services: only dedicated client and the three approved Gmail accounts.
+// Account hashes avoid publishing email addresses in the repository.
+const GOOGLE_CLIENT_ID='834800896732-av8egscri3s3osls070g04lrr5v12nq2.apps.googleusercontent.com';
+const GOOGLE_ACCOUNT_HASHES=new Set(['ae31a510fa8277fa0025b2677e3e4df88bb344af79ae1a27575eb0debfef7c07','e27da0399cb3f66109d651c3c969bb805fee28c21ec42947403557dc0fe0a409','0b58111256c0d7b77cdcdc6ceeb276b87b12c74ec2a0feb9ff418c2f5b1a7a79']);
+const GOOGLE_SESSIONS=SUPA+'/rest/v1/step_message_google_sessions';
+const hex=(bytes:ArrayBuffer|Uint8Array)=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+const sha256=async(s:string)=>hex(await crypto.subtle.digest('SHA-256',enc.encode(s)));
+function decode64(s:string){if(!/^[A-Za-z0-9_-]+$/.test(s))throw Error('JWT format');return Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),c=>c.charCodeAt(0));}
+let jwks:{at:number,keys:any[]}|null=null;
+async function googleClaims(token:string){
+ if(token.length>4500||token.length<100)return null;
+ try{
+  const pieces=token.split('.');if(pieces.length!==3)return null;
+  const h=JSON.parse(new TextDecoder().decode(decode64(pieces[0]))),p=JSON.parse(new TextDecoder().decode(decode64(pieces[1])));
+  const now=Math.floor(Date.now()/1000);
+  if(h.alg!=='RS256'||typeof h.kid!=='string'||h.kid.length>128||!['https://accounts.google.com','accounts.google.com'].includes(p.iss)||p.aud!==GOOGLE_CLIENT_ID||(p.azp&&p.azp!==GOOGLE_CLIENT_ID)||!Number.isInteger(p.exp)||p.exp<=now||!Number.isInteger(p.iat)||p.iat>now+60||p.iat<now-600||p.email_verified!==true||typeof p.email!=='string'||typeof p.sub!=='string'||!/^\d{1,40}$/.test(p.sub))return null;
+  const accountHash=await sha256(p.email.toLowerCase());
+  if(!GOOGLE_ACCOUNT_HASHES.has(accountHash))return null;
+  if(!jwks||Date.now()-jwks.at>300000){
+   const res=await fetch('https://www.googleapis.com/oauth2/v3/certs',{signal:AbortSignal.timeout(8000)});
+   if(!res.ok)return null;const k=await res.json();if(!Array.isArray(k.keys))return null;jwks={at:Date.now(),keys:k.keys};
+  }
+  const key=jwks.keys.find(k=>k.kid===h.kid&&k.kty==='RSA'&&(!k.alg||k.alg==='RS256'));if(!key)return null;
+  const publicKey=await crypto.subtle.importKey('jwk',key,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
+  if(!await crypto.subtle.verify('RSASSA-PKCS1-v1_5',publicKey,decode64(pieces[2]),enc.encode(pieces[0]+'.'+pieces[1])))return null;
+  return {accountHash,sub:p.sub};
+ }catch{return null;}
+}
+async function googleLogin(input:any){
+ const g=await googleClaims(String(input.credential||''));if(!g)return staffJson({ok:false,code:'GOOGLE_NOT_ALLOWED'},401);
+ const token=hex(crypto.getRandomValues(new Uint8Array(32))),expiresAt=new Date(Date.now()+30*86400000).toISOString();
+ const r=await fetch(GOOGLE_SESSIONS,{method:'POST',headers:{...headers,Prefer:'return=minimal'},body:JSON.stringify({token_hash:await sha256(token),account_hash:g.accountHash,google_sub:g.sub,expires_at:expiresAt})});
+ if(!r.ok)return staffJson({ok:false,code:'UNAVAILABLE'},503);
+ // Expired sessions contain no chat data and can be removed.
+ try{await fetch(GOOGLE_SESSIONS+'?expires_at=lt.'+encodeURIComponent(new Date().toISOString()),{method:'DELETE',headers});}catch{}
+ return staffJson({ok:true,token,expiresAt});
+}
+async function googleIdentity(token:string){
+ if(!/^[a-f0-9]{64}$/.test(token))return null;
+ const r=await fetch(GOOGLE_SESSIONS+'?token_hash=eq.'+await sha256(token)+'&expires_at=gt.'+encodeURIComponent(new Date().toISOString())+'&select=account_hash',{headers});
+ if(!r.ok)return null;
+ const row=(await r.json())[0];
+ return row&&GOOGLE_ACCOUNT_HASHES.has(row.account_hash)?{level:'1',canAssign:false}:null;
+}
+async function googleLogout(input:any){
+ const token=String(input.googleSessionToken||'');
+ if(/^[a-f0-9]{64}$/.test(token))await fetch(GOOGLE_SESSIONS+'?token_hash=eq.'+await sha256(token),{method:'DELETE',headers});
+ return staffJson({ok:true});
+}
+async function lineIdentity(input:any){
+ const token=String(input.systemPortalSessionToken||'');
+ // Existing STEP permission remains authoritative for assignment. Google only permits read and AI review.
+ const staff=await staffIdentity(token).catch(()=>null);
+ return staff||await googleIdentity(String(input.googleSessionToken||''));
+}
+
 async function staffVerified(token:string,minLevel=2){
  const identity=await staffIdentity(token);
  return !!identity&&(minLevel===1||identity.canAssign);
@@ -35,7 +92,7 @@ async function lookupSource(channel:string,input:any){
  return {c,id,v};
 }
 async function readOriginal(channel:string,input:any){
- const identity=await staffIdentity(String(input.systemPortalSessionToken||''));
+ const identity=await lineIdentity(input);
  if(!identity)return staffJson({ok:false,code:'LOGIN_REQUIRED'},401);
  const l=await lookupSource(channel,input);if(l.error)return staffJson({ok:false,code:l.error},l.status);
  const meta={displayName:String(l.id.displayName||''),suggestedStudentIds:identity.canAssign&&Array.isArray(l.id.suggestedStudentIds)?l.id.suggestedStudentIds:[],stableSender:!!l.v?.sender_key,canAssign:identity.canAssign};
@@ -177,7 +234,7 @@ async function checkAI(input:any){
  }catch{return staffJson({ok:false,code:'AI_RETRY'},503);}
 }
 async function reviewNew(input:any){
- if(!await staffVerified(String(input.systemPortalSessionToken||''),1))return staffJson({ok:false,code:'LOGIN_REQUIRED'},401);
+ if(!await lineIdentity(input))return staffJson({ok:false,code:'LOGIN_REQUIRED'},401);
  if(!AI_KEY)return staffJson({ok:false,code:'AI_NOT_CONFIGURED',pending:await queueStatus()});
  let checked=0,transferred=0;
  try{
@@ -206,12 +263,12 @@ async function reviewNew(input:any){
 Deno.serve(async(req)=>{
  try{
   const u=new URL(req.url);
-  if(['original','assignStudent','reviewNew','checkAI'].includes(u.searchParams.get('action')||'')){
+  if(['original','assignStudent','reviewNew','checkAI','googleLogin','googleSession','googleLogout'].includes(u.searchParams.get('action')||'')){
    if(req.headers.get('origin')!==ORIGIN)return staffJson({ok:false},403);
    if(req.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
    if(req.method!=='POST')return staffJson({ok:false},405);
    const channel=u.searchParams.get('channel')||'main';if(!['main','otemachi'].includes(channel))return staffJson({ok:false},400);
-   try{const raw=await req.text();if(raw.length>5000)return staffJson({ok:false},413);const input=JSON.parse(raw);return u.searchParams.get('action')==='checkAI'?await checkAI(input):u.searchParams.get('action')==='reviewNew'?await reviewNew(input):u.searchParams.get('action')==='assignStudent'?await assignStudent(channel,input):await readOriginal(channel,input);}catch{return staffJson({ok:false,code:'UNAVAILABLE'},503);}
+   try{const raw=await req.text();if(raw.length>5000)return staffJson({ok:false},413);const input=JSON.parse(raw);const action=u.searchParams.get('action');if(action==='googleLogin')return await googleLogin(input);if(action==='googleLogout')return await googleLogout(input);if(action==='googleSession')return await googleIdentity(String(input.googleSessionToken||''))?staffJson({ok:true}):staffJson({ok:false,code:'LOGIN_REQUIRED'},401);return action==='checkAI'?await checkAI(input):u.searchParams.get('action')==='reviewNew'?await reviewNew(input):u.searchParams.get('action')==='assignStudent'?await assignStudent(channel,input):await readOriginal(channel,input);}catch{return staffJson({ok:false,code:'UNAVAILABLE'},503);}
   }
   if(req.method==='GET')return json({ok:true,service:'step-line-attendance-v1'});
   if(req.method!=='POST')return json({ok:false},405);
