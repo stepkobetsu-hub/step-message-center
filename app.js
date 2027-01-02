@@ -339,7 +339,7 @@ function setupGoogleIdentity_(auto=true){
  const start=()=>{
   if(!window.google?.accounts?.id)return;
   if(!googleInit_){
-   google.accounts.id.initialize({client_id:LINE_GOOGLE_CLIENT_ID,callback:acceptGoogleCredential_,auto_select:true,use_fedcm_for_prompt:true,use_fedcm_for_button:true,button_auto_select:true,context:'signin'});
+   google.accounts.id.initialize({client_id:LINE_GOOGLE_CLIENT_ID,callback:acceptGoogleCredential_,auto_select:true,use_fedcm_for_prompt:true,use_fedcm_for_button:false,context:'signin'});
    google.accounts.id.renderButton($('lineGoogleButton'),{theme:'outline',size:'medium',text:'signin_with',locale:'ja'});
    googleInit_=true;
   }
@@ -364,7 +364,7 @@ async function initLineGoogleAuth_(){
  if(!lineStaffToken_())setupGoogleIdentity_();
 }
 function lineAuthRejected_(){
- if(googleSession_())clearGoogleSession_();
+ if(googleSession_()){clearGoogleSession_();googleLoginStarted_=false;}
  setupGoogleIdentity_();
 }
 async function logoutLineGoogle_(){
@@ -384,7 +384,7 @@ function linePreview_(){return '<span class="lineSenderName">登録名確認中�
 const lineOriginalRequests_=new WeakMap();
 async function requestLineOriginal_(details,force=false){
  const token=lineAuthKey_();
- if(!hasLineAuth_())return {ok:false,code:'LOGIN_REQUIRED'};
+ if(!hasLineAuth_()){setupGoogleIdentity_();return {ok:false,code:'LOGIN_REQUIRED'};}
  const previous=lineOriginalRequests_.get(details);
  if(previous&&previous.token===token&&!force&&Date.now()-previous.at<30000)return previous.promise;
  const promise=(async()=>{
