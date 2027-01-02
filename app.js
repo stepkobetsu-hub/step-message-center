@@ -530,7 +530,7 @@ async function showNonarrivalCheck_(recipients){
         ${matches.length?`<ul class="nonarrivalMatches">${matches.map(({student,item},index)=>`<li class="nonarrivalCheckRow"><label class="warningCheck" title="この連絡を確認済みにする"><input type="checkbox" class="warningReviewCheck" aria-label="${index+1}件目の連絡を確認済みにする"><span>確認</span></label><div class="warningCheckMessage">${isLineAbsence_(item)?`<details class="warningLine" ${lineOriginalAttrs_(item)}><summary><span class="warningName">${escapeHTML(student?student.name+'さん':'要確認')}</span>${!student?linePreview_():''}<span class="nonarrivalKind">${escapeHTML(absenceKindShort_(item))}</span><span class="nonarrivalMeta">${lineMark_(item)} ${escapeHTML(item.receivedLabel||'')} <span class="lineAbsenceExpand" aria-hidden="true">▾</span></span></summary>${lineOriginalPanel_()}</details>`:`<div class="warningForm"><span class="warningName">${escapeHTML(student?student.name+'さん':'生徒名未確認')}</span><span class="nonarrivalKind">${escapeHTML(absenceKindShort_(item))}</span><span class="nonarrivalMeta">欠席連絡フォーム ${escapeHTML(item.receivedLabel||'')}</span></div>`}</div></li>`).join('')}</ul>`:''}
       </div>
       <div class="confirmActions">
-        <button id="nonarrivalCancelBtn" type="button" class="confirmCancelBtn">送信キャンセルをして確認する</button>
+        <button id="nonarrivalCancelBtn" type="button" class="confirmCancelBtn">送信をキャンセルして戻る</button>
         <button id="nonarrivalContinueBtn" type="button" class="confirmSendBtn">確認できているので、送信画面にすすむ</button>
       </div>
       </section>`;
