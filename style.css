@@ -361,3 +361,9 @@
 @media(max-width:600px){#nonarrivalCheckModal .nonarrivalMatches li.nonarrivalCheckRow{grid-template-columns:34px minmax(0,1fr);gap:7px;padding:8px}#nonarrivalCheckModal .warningReviewCheck{width:28px;height:28px;min-width:28px;min-height:28px}#nonarrivalCheckModal .nonarrivalCheckTally{padding:2px 0 5px}}
 
 .lineGoogleAuth{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0 0 7px;padding:5px 8px;background:#f2f8f5;border-radius:8px;font-size:13px;color:#285b44}.lineGoogleAuth[hidden],.lineGoogleAuth [hidden]{display:none!important}.lineGoogleAuth #lineGoogleLogout{cursor:pointer;font-size:12px;background:transparent;border:0;color:#426854;}
+
+/* Ver.31.30: absence update strip stays within the sidebar, on one line. */
+#absencePanel .absenceStatusRow{--absence-strip-font:10px;display:flex;align-items:center;justify-content:flex-start;gap:4px;flex-wrap:nowrap;white-space:nowrap;width:100%;max-width:100%;min-width:0;overflow:hidden;padding:2px 0}
+#absencePanel .absenceStatusRow #absenceAutoStatus{flex:1 1 0%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--absence-strip-font);line-height:1.35;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+#absencePanel .absenceStatusRow .absenceSourceLink{flex:0 0 auto;font-size:var(--absence-strip-font);padding:3px 5px;line-height:1.15;letter-spacing:-.02em}
+#absencePanel .absenceStatusRow .absenceSourceLink:focus-visible{outline-offset:-2px}

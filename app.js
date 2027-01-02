@@ -1079,3 +1079,24 @@ document.addEventListener('DOMContentLoaded',()=>{load().catch(e=>alert(e.messag
     if(!document.hidden){if(!hasLineAuth_())setupGoogleIdentity_();if(!syncLineStaffLogin_())refreshAbsencesIfDue();}
   });
 });
+
+// Keep the update timestamp, LINE AI status and both source links on one line.
+document.addEventListener('DOMContentLoaded',()=>{
+ const status=document.getElementById('absenceAutoStatus'),row=status?.closest('.absenceStatusRow');if(!row)return;
+ let frame=0,lastWidth=-1,lastText='';
+ const fit=(force=false)=>{
+  const width=row.clientWidth,content=status.textContent||'';if(!width)return;
+  if(!force&&width===lastWidth&&content===lastText)return;
+  lastWidth=width;lastText=content;status.title=content;
+  for(let px=11.5;px>=8;px-=.5){
+   row.style.setProperty('--absence-strip-font',px+'px');
+   if(status.scrollWidth<=status.clientWidth+1&&row.scrollWidth<=row.clientWidth+1)break;
+  }
+ };
+ const schedule=()=>{if(frame)return;frame=requestAnimationFrame(()=>{frame=0;fit();});};
+ if(typeof ResizeObserver!=='undefined')new ResizeObserver(schedule).observe(row);
+ else window.addEventListener('resize',schedule);
+ new MutationObserver(schedule).observe(status,{subtree:true,childList:true,characterData:true});
+ document.fonts?.ready.then(()=>fit(true)).catch(()=>{});
+ fit(true);
+});
