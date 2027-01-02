@@ -285,8 +285,14 @@ function lineChatUrl_(item){return isOtemachiLine_(item)?'https://chat.line.biz/
 function lineMark_(item){return `<a class="lineMark" href="${lineChatUrl_(item)}" target="_blank" rel="noopener noreferrer" aria-label="${isOtemachiLine_(item)?'大手町校専用':'本体'}公式LINEを開く" title="公式LINEを開く">${isOtemachiLine_(item)?'大手町LINE':'LINE'}</a>`;}
 function lineOriginalAttrs_(item){return `data-line-original="1" data-line-channel="${isOtemachiLine_(item)?'otemachi':'main'}" data-line-row="${escapeHTML(String(item.row||''))}" data-line-name="${escapeHTML(item.name||'')}" data-line-received="${escapeHTML(item.receivedLabel||'')}"`;}
 function lineOriginalPanel_(){return '<div class="lineOriginalPanel"></div>';}
+function lineStaffToken_(){
+ try{
+  const saved=JSON.parse(localStorage.getItem('stepStaffAppAuth')||'null');
+  return String(saved?.systemPortalSessionToken||saved?.gradeSessionToken||'');
+ }catch{return '';}
+}
 function lineLoginMessage_(panel){
- panel.innerHTML='<p>スタッフログイン後、原文を確認できます。</p><a href="https://stepkobetsu-hub.github.io/seiseki-kanri/system_portal.html" target="_blank" rel="noopener noreferrer">スタッフログイン</a>　<button type="button" class="lineOriginalRetry">再確認</button>';
+ panel.innerHTML='<p>通常のスタッフ入口からログインすると、原文を表示できます。LINE公式のログインは不要です。</p><a href="https://stepkobetsu-hub.github.io/seiseki-kanri/" target="_blank" rel="noopener noreferrer">スタッフ入口</a>　<button type="button" class="lineOriginalRetry">再確認</button>';
 }
 function unknownLine_(item){
  return isLineAbsence_(item)&&(/生徒名要確認/.test(String(item.name||''))||/校舎要確認/.test(String(item.school||'')));
@@ -294,17 +300,17 @@ function unknownLine_(item){
 function linePreview_(){return '<span class="lineSenderName">登録名確認中…</span><span class="linePreviewText" aria-live="polite">原文確認中…</span>';}
 const lineOriginalRequests_=new WeakMap();
 async function requestLineOriginal_(details,force=false){
+ const token=lineStaffToken_();
+ if(!token)return {ok:false,code:'LOGIN_REQUIRED'};
  const previous=lineOriginalRequests_.get(details);
- if(previous&&!force&&Date.now()-previous.at<30000)return previous.promise;
+ if(previous&&previous.token===token&&!force&&Date.now()-previous.at<30000)return previous.promise;
  const promise=(async()=>{
-  let token='';try{token=JSON.parse(localStorage.getItem('stepStaffAppAuth')||'null')?.systemPortalSessionToken||'';}catch(e){}
-  if(!token)return {ok:false,code:'LOGIN_REQUIRED'};
   const response=await fetch('https://jbiolkvegexkqjcwtyye.supabase.co/functions/v1/step-line-attendance-v1?action=original&channel='+encodeURIComponent(details.dataset.lineChannel),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({systemPortalSessionToken:token,row:Number(details.dataset.lineRow),name:details.dataset.lineName,receivedLabel:details.dataset.lineReceived}),signal:AbortSignal.timeout(35000),cache:'no-store'});
   const result=await response.json();
-  if(response.status===401)return {ok:false,code:'LOGIN_REQUIRED'};
+  if(response.status===401||lineStaffToken_()!==token)return {ok:false,code:'LOGIN_REQUIRED'};
   return result;
  })();
- lineOriginalRequests_.set(details,{at:Date.now(),promise});
+ lineOriginalRequests_.set(details,{at:Date.now(),promise,token});
  try{return await promise;}catch(e){lineOriginalRequests_.delete(details);throw e;}
 }
 function updateLineSender_(details,result){
@@ -316,7 +322,7 @@ async function previewLineOriginal_(details){
   const result=await requestLineOriginal_(details);
   if(!details.isConnected)return;
   updateLineSender_(details,result);
-  span.textContent=result.ok&&typeof result.text==='string'?result.text:result.code==='LOGIN_REQUIRED'?'スタッフログイン後に表示':result.code==='NOT_STORED'?'原文未保存（LINEで確認）':result.code==='NO_MATCH'?'一覧を更新してください':'原文はクリックして再確認';
+  span.textContent=result.ok&&typeof result.text==='string'?result.text:result.code==='LOGIN_REQUIRED'?'スタッフ入口でログイン後に表示':result.code==='NOT_STORED'?'原文未保存（LINEで確認）':result.code==='NO_MATCH'?'一覧を更新してください':'原文はクリックして再確認';
  }catch(e){if(details.isConnected)span.textContent='原文はクリックして再確認';}
 }
 function previewUnknownLines_(root){
@@ -350,7 +356,7 @@ function renderLineAssignment_(panel,details,result){
  if(!result.stableSender){const note=document.createElement('small');note.textContent='以前の連絡は今回の生徒を登録し、次回の連絡で紐づけを確定します。';form.append(note);}
  form.addEventListener('submit',async e=>{
   e.preventDefault();if(!select.value||button.disabled)return;
-  let token='';try{token=JSON.parse(localStorage.getItem('stepStaffAppAuth')||'null')?.systemPortalSessionToken||'';}catch(e){}
+  const token=lineStaffToken_();
   if(!token){status.textContent='スタッフログインが必要です。';return;}
   button.disabled=true;search.disabled=true;select.disabled=true;status.textContent='登録中…';
   try{
@@ -826,7 +832,7 @@ function normalizeAbsenceSnapshot_(value){
 }
 let lineAIReviewStatus_=null;
 async function reviewNewLineMessages_(){
- let token='';try{token=JSON.parse(localStorage.getItem('stepStaffAppAuth')||'null')?.systemPortalSessionToken||'';}catch(e){}
+ const token=lineStaffToken_();
  if(!token)return {ok:false,code:'LOGIN_REQUIRED'};
  try{
   let checked=0,transferred=0,result;
@@ -842,7 +848,7 @@ function aiStatusText_(r){
  if(!r)return '';
  if(r.ok)return r.checked?'LINE新着 '+r.checked+'件確認済（転記対象 '+(r.transferred||0)+'通）':'LINE新着なし・確認済';
  if(r.code==='AI_NOT_CONFIGURED')return 'LINE AI未接続（従来の候補検出を継続）';
- if(r.code==='LOGIN_REQUIRED')return 'LINE AI確認にはスタッフログインが必要です';
+ if(r.code==='LOGIN_REQUIRED')return 'LINE AI確認：スタッフ入口からログインしてください';
  return 'LINE AI未確認'+(Number.isFinite(r.pending)?' '+r.pending+'件':'')+'・次回再確認';
 }
 async function requestAbsenceData_(refreshSource=false){
@@ -971,7 +977,19 @@ document.addEventListener('DOMContentLoaded',()=>{load().catch(e=>alert(e.messag
     loadAbsences({skipLocal:true,refreshSource:true}).catch(()=>{});
   };
   let refreshTimer=setTimeout(refreshAbsencesIfDue,refreshInterval);
+  let previousLineAuth=lineStaffToken_();
+  function syncLineStaffLogin_(){
+    const token=lineStaffToken_();
+    if(token===previousLineAuth)return false;
+    previousLineAuth=token;
+    // Discard displayed private originals when the shared staff login changes.
+    document.querySelectorAll('details[data-line-original]').forEach(d=>{lineOriginalRequests_.delete(d);d.querySelector('.lineOriginalPanel')?.replaceChildren();d.open=false;const sender=d.querySelector('.lineSenderName'),preview=d.querySelector('.linePreviewText');if(sender)sender.textContent='登録名確認中…';if(preview)preview.textContent='原文確認中…';});
+    previewUnknownLines_(document);
+    if(token)loadAbsences({skipLocal:true,refreshSource:true}).catch(()=>{});
+    return true;
+  }
+  window.addEventListener('storage',event=>{if(event.key==='stepStaffAppAuth'||event.key===null)syncLineStaffLogin_();});
   document.addEventListener('visibilitychange',()=>{
-    if(!document.hidden)refreshAbsencesIfDue();
+    if(!document.hidden&&!syncLineStaffLogin_())refreshAbsencesIfDue();
   });
 });

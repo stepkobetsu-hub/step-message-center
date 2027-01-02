@@ -6,10 +6,21 @@ const ORIGIN='https://stepkobetsu-hub.github.io';
 const STAFF='https://script.google.com/macros/s/AKfycbypkUc0MqZ07E7pZRglNPeRM56WbCcuWaLpRzi9bVFcPklHDxaaLC7GfzG6ozTGCbEX/exec';
 const cors={'Access-Control-Allow-Origin':ORIGIN,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'content-type, authorization','Vary':'Origin'};
 const staffJson=(v:unknown,status=200)=>new Response(JSON.stringify(v),{status,headers:{...cors,'Content-Type':'application/json','Cache-Control':'no-store, private'}});
-async function staffVerified(token:string){
- if(token.length<32||token.length>256)return false;
- const r=await fetch(STAFF,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'verifySystemPortal',systemPortalSessionToken:token}),signal:AbortSignal.timeout(12000)});
- if(!r.ok)return false;const d=await r.json();return d?.success===true&&['2','3','4'].includes(String(d.permissionLevel))&&!!d.code;
+const STAFF_ENTRY='https://wisedgcgwaebtkprdhth.supabase.co/functions/v1/seiseki-admin-runtime-v1';
+async function staffIdentity(token:string){
+ if(token.length<32||token.length>256)return null;
+ const grade=token.startsWith('seiseki-grade:');
+ const url=grade?STAFF_ENTRY:STAFF;
+ const body=grade?{action:'verifyStaffSession',token,permissionAppId:'public-12'}:{action:'verifySystemPortal',systemPortalSessionToken:token};
+ const r=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body),signal:AbortSignal.timeout(18000)});
+ if(!r.ok)return null;
+ const d=await r.json(),level=String(d.permissionLevel||'');
+ if(d?.success!==true||!d.code||!(grade?['1','2','3','4']:['2','3','4']).includes(level))return null;
+ return {level,canAssign:!grade&&['2','3','4'].includes(level)};
+}
+async function staffVerified(token:string,minLevel=2){
+ const identity=await staffIdentity(token);
+ return !!identity&&(minLevel===1||identity.canAssign);
 }
 async function lookupSource(channel:string,input:any){
  if(!Number.isInteger(input.row)||input.row<2||input.row>200000||typeof input.name!=='string'||input.name.length>300||typeof input.receivedLabel!=='string'||input.receivedLabel.length>60)return {error:'INVALID',status:400};
@@ -24,9 +35,10 @@ async function lookupSource(channel:string,input:any){
  return {c,id,v};
 }
 async function readOriginal(channel:string,input:any){
- if(!await staffVerified(String(input.systemPortalSessionToken||'')))return staffJson({ok:false,code:'LOGIN_REQUIRED'},401);
+ const identity=await staffIdentity(String(input.systemPortalSessionToken||''));
+ if(!identity)return staffJson({ok:false,code:'LOGIN_REQUIRED'},401);
  const l=await lookupSource(channel,input);if(l.error)return staffJson({ok:false,code:l.error},l.status);
- const meta={displayName:String(l.id.displayName||''),suggestedStudentIds:Array.isArray(l.id.suggestedStudentIds)?l.id.suggestedStudentIds:[],stableSender:!!l.v?.sender_key,canAssign:true};
+ const meta={displayName:String(l.id.displayName||''),suggestedStudentIds:identity.canAssign&&Array.isArray(l.id.suggestedStudentIds)?l.id.suggestedStudentIds:[],stableSender:!!l.v?.sender_key,canAssign:identity.canAssign};
  if(!l.v||typeof l.v.original_text!=='string')return staffJson({ok:false,code:'NOT_STORED',...meta},404);
  return staffJson({ok:true,text:l.v.original_text,...meta});
 }
@@ -165,7 +177,7 @@ async function checkAI(input:any){
  }catch{return staffJson({ok:false,code:'AI_RETRY'},503);}
 }
 async function reviewNew(input:any){
- if(!await staffVerified(String(input.systemPortalSessionToken||'')))return staffJson({ok:false,code:'LOGIN_REQUIRED'},401);
+ if(!await staffVerified(String(input.systemPortalSessionToken||''),1))return staffJson({ok:false,code:'LOGIN_REQUIRED'},401);
  if(!AI_KEY)return staffJson({ok:false,code:'AI_NOT_CONFIGURED',pending:await queueStatus()});
  let checked=0,transferred=0;
  try{
